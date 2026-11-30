@@ -31,6 +31,7 @@ function assetKeys(t) {
   const keys = [...PATH_FIELDS.map((f) => t[f]), ...t.backgrounds, ...Object.values(t.cards)];
   for (const tr of t.tracks) keys.push(tr.path);
   for (const cp of t.clips) keys.push(cp.video, cp.still, cp.sound);
+  for (const link of t.credit_links) keys.push(link.image);
   return keys.filter(Boolean);
 }
 

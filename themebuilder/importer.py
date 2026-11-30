@@ -174,6 +174,8 @@ def import_theme(folder):
     elif theme_lua:
         t.layouts = []
 
+    t.carousel_bar = bool(re.search(r"carouselBar\s*=\s*true", theme_lua))
+
     # files found by name
     ui = base / "media" / "ui"
     P = t.prefix

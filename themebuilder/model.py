@@ -7,11 +7,18 @@ from pathlib import Path
 from . import APP_VERSION
 
 PROJECT_FILE = "ThemeProject.json"
+# Needs Menu Theme Framework 1.0.3 (logo.hidden). On since the MTF 1.0.3 release.
+EMIT_HIDE_LOGO = True
+# Needs Menu Theme Framework 1.0.3 (menu.textColor, menu.textColorInverted). On since the MTF 1.0.3 release.
+EMIT_TEXT_COLOUR = True
+# Needs Menu Theme Framework 1.0.3 (card outline colour, carouselBar, credits links). On since the MTF 1.0.3 release.
+EMIT_MTF_103 = True
 BUTTON_IDS = ["LATESTSAVE", "SOLO", "COOP", "MULTIPLAYER", "OPTIONS", "MODS",
               "WORKSHOP", "TUTORIAL", "CREDITS", "EXIT", "LOAD"]
 # id -> (display name, translation suffix)
 LAYOUTS = {
     "rail": ("Zomboid (vanilla list)", "LayoutRail", "Zomboid"),
+    **({"raised": ("Raised", "LayoutRaised", "Raised")} if EMIT_MTF_103 else {}),
     "left": ("Stacked", "LayoutLeft", "Stacked"),
     "strip": ("Strip", "LayoutStrip", "Strip"),
     "carousel": ("Carousel", "LayoutCarousel", "Carousel"),
@@ -50,6 +57,14 @@ class Font:
 
 
 @dataclass
+class CreditLink:
+    role: str = ""      # the credits heading the link sits under
+    text: str = ""
+    url: str = ""       # https:// only
+    image: str = ""     # optional picture shown instead of a text link
+
+
+@dataclass
 class Theme:
     # identity
     name: str = "My Menu Theme"
@@ -79,12 +94,17 @@ class Theme:
     logo_alt: str = ""
     logo_scale: int = 100             # % of the logo image's own size
     logo_slide: bool = True           # logo slides down a little while it fades in
+    logo_hidden: bool = False         # the Theme's default: no main menu logo (the player can still turn it on)
+    logo_stroke: bool = False         # a stroke around the logo
+    logo_stroke_color: str = "#000000"
+    logo_stroke_width: int = 2        # pixels at 1080p, 1 to 10
     buttons_instant: bool = False     # True = menu buttons appear without fade-in
     logo_place: str = "default"       # default | custom
     logo_x: int = 60
     logo_y: int = 40
     options_icon: str = ""
-    layouts: list = field(default_factory=lambda: ["rail", "left", "strip", "carousel", "cards_wide", "cards_vertical"])
+    stacked_offset_x: int = 0         # Stacked Horizontal Button Offset, pixels at 1080p
+    layouts: list = field(default_factory=lambda: ["rail", *(["raised"] if EMIT_MTF_103 else []), "left", "strip", "carousel", "cards_wide", "cards_vertical"])
     default_layout: str = "cards_wide"
     strip: str = ""
     arrow_h: str = ""
@@ -96,6 +116,16 @@ class Theme:
     caption_tint: str = "#000000"
     highlight_tint_on: bool = False   # colour of the hover highlight (only with list_highlight = caption)
     highlight_tint: str = "#ffffff"
+    text_tint_on: bool = False        # colour of the button text
+    text_tint: str = "#ffffff"
+    text_inverted_on: bool = False    # colour the text turns on the white box (only with list_highlight = white)
+    text_inverted: str = "#000000"
+    hover_box_on: bool = False        # colour and opacity of the hover box (Inverted Hover list, Strip, Carousel)
+    hover_box: str = "#ffffff"
+    hover_box_alpha: int = 100        # % opacity
+    outline_tint_on: bool = False     # colour of the selected card's outline
+    outline_tint: str = "#ffffff"
+    carousel_bar: bool = False        # the strip's bar behind the Carousel
     card_default: str = ""
     cards: dict = field(default_factory=dict)
     # menu button fonts (the first one is used until the player picks another in Menu Theme Settings)
@@ -112,6 +142,7 @@ class Theme:
     clips: list = field(default_factory=list)
     # texts
     credits_text: str = ""            # manual credits, "# Role" lines followed by their rows
+    credit_links: list = field(default_factory=list)   # CreditLink entries
     auto_credits: bool = True         # add the author's name automatically
     auto_music: bool = False          # add the track titles under Music automatically
     auto_fonts: bool = False          # add the font names under Fonts automatically
@@ -239,12 +270,34 @@ def final_credit_groups(t):
         add("Fonts", [f.name for f in t.fonts if f.file])
     for g in parse_credits(t.credits_text):
         add(g["header"], g["rows"])
+    if EMIT_MTF_103:
+        for i, link in enumerate(t.credit_links):
+            entry = {"index": i, "text": link.text.strip(), "url": link.url.strip(), "image": link.image}
+            if not (entry["text"] or entry["url"] or entry["image"]):
+                continue
+            header = credit_header(link.role or "Links")
+            group = next((g for g in groups if g["header"].lower() == header.lower()), None)
+            if group is None:
+                group = {"header": header, "rows": []}
+                groups.append(group)
+            group.setdefault("links", []).append(entry)
     add("Menu Theme Builder", [BUILDER_CREDIT])
     return groups
 
 
 def stamp_text():
     return f"Built with Menu Theme Builder (Version {APP_VERSION})"
+
+
+BUILDER_URL = "https://obnox.dev/MenuThemeBuilder"
+
+
+def stamp_group():
+    """The last credits entry: the stamp, as a link to the Builder once MTF 1.0.3 can draw one (older MTF ignores
+    links, so until then it stays a plain heading)."""
+    if EMIT_MTF_103:
+        return {"header": "", "rows": [], "links": [{"index": -1, "text": stamp_text(), "url": BUILDER_URL, "image": ""}]}
+    return {"header": stamp_text(), "rows": []}
 
 
 def credit_screen_groups(t):
@@ -254,7 +307,7 @@ def credit_screen_groups(t):
     groups.append({"header": "Menu Theme Framework:", "rows": ["ObnoxiouslyNoxious"]})
     if t.about.strip():
         groups.append({"header": "About this Mod:", "rows": [t.about.strip()]})
-    groups.append({"header": stamp_text(), "rows": []})
+    groups.append(stamp_group())
     return groups
 
 
@@ -274,6 +327,8 @@ def map_paths(theme, fn):
     t.cards = {k: fn(v) for k, v in t.cards.items() if v}
     for tr in t.tracks:
         tr.path = fn(tr.path) if tr.path else ""
+    for link in t.credit_links:
+        link.image = fn(link.image) if link.image else ""
     for c in t.clips:
         c.video = fn(c.video) if c.video else ""
         c.still = fn(c.still) if c.still else ""
@@ -328,11 +383,12 @@ def load_project(root: Path):
     tracks = [_build(Track, x) for x in _dicts(data.pop("tracks", []))]
     clips = [_build(Clip, x) for x in _dicts(data.pop("clips", []))]
     fonts = [_build(Font, x) for x in _dicts(data.pop("fonts", []))]
+    links = [_build(CreditLink, x) for x in _dicts(data.pop("credit_links", []))]
     if not fonts and isinstance(data.get("font_file"), str) and data["font_file"]:     # a project from before several fonts
         fonts = [Font(file=data["font_file"], name=_coerce(data.get("font_name"), ""),
                       scale=_coerce(data.get("font_scale"), 100), license=_coerce(data.get("font_license"), ""))]
     t = _build(Theme, data)
-    t.tracks, t.clips, t.fonts = tracks, clips, fonts
+    t.tracks, t.clips, t.fonts, t.credit_links = tracks, clips, fonts, links
     t.backgrounds = [p for p in t.backgrounds if isinstance(p, str)]
     t.layouts = [i for i in t.layouts if i in LAYOUTS]
     t.cards = {k: v for k, v in t.cards.items() if k in BUTTON_IDS and isinstance(v, str)}

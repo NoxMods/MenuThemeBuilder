@@ -1,5 +1,5 @@
 import {
-  BUTTON_IDS, LAYOUTS, PROJECT_FILE, finalCreditGroups, mapPaths, modId, sanitizeStem, stampText,
+  BUTTON_IDS, EMIT_HIDE_LOGO, EMIT_MTF_103, EMIT_TEXT_COLOUR, LAYOUTS, PROJECT_FILE, finalCreditGroups, mapPaths, modId, sanitizeStem, stampGroup,
 } from "./model.js";
 import { basename, pyJsonDumps, pyRound, stem, toInt } from "./util.js";
 import { FONT_TIERS } from "./fontgen.js";
@@ -47,12 +47,27 @@ export function validate(t, env) {
     need(t[a], what);
   }
   for (const [k, p] of Object.entries(t.cards)) need(p, `Card ${k}`);
+  if (EMIT_MTF_103) {
+    t.credit_links.forEach((link, i) => {
+      const url = link.url.trim();
+      if (url && !/^https:\/\/[^ \t\r\n"<>]+$/.test(url)) errs.push(`Credits link ${i + 1}: the address must start with https:// and have no spaces or quotes.`);
+      need(link.image, `Credits link ${i + 1} picture`);
+    });
+  }
   if (!t.layouts.includes(t.default_layout) && t.layouts.length) {
     warns.push("The default layout is not among the enabled layouts; the first enabled one will be used.");
   }
   for (const p of t.backgrounds) {
     const s = env.imageSize(p);
     if (s && (s.w < 1920 || s.h < 1080)) warns.push(`${basename(p)} is ${s.w}x${s.h}; 1920x1080 or larger is recommended.`);
+  }
+  if (EMIT_TEXT_COLOUR && t.text_tint_on && darkColour(t.text_tint)) {
+    const hard = [];
+    if (t.layouts.includes("strip") && !t.strip) hard.push("Strip");
+    if (t.layouts.includes("carousel") && !(EMIT_MTF_103 && t.carousel_bar && t.strip)) hard.push("Carousel");
+    if (hard.length) {
+      warns.push(`Dark button text may be unreadable on the ${hard.join(" and ")} Layout${hard.length > 1 ? "s" : ""}: the bar or picture behind it can be dark. Add light Strip art, or pick a lighter text colour.`);
+    }
   }
   const needPct = 100 + Math.floor((toInt(t.drift_px) * 5 + 47) / 48);
   if (t.drift && toInt(t.drift_px) > 0 && t.backgrounds.length && imageScale(t) < needPct) {
@@ -61,8 +76,17 @@ export function validate(t, env) {
   return [errs, warns];
 }
 
-// Needs Menu Theme Framework 1.0.3 (the field is unknown, and only logs a warning, on older versions). Set true at the MTF 1.0.3 release.
-export const EMIT_CAPTION_UNDER_BORDER = false;
+// Needs Menu Theme Framework 1.0.3 (the field is unknown, and only logs a warning, on older versions). On since the MTF 1.0.3 release.
+export const EMIT_CAPTION_UNDER_BORDER = true;
+
+const colouredStroke = (t) => EMIT_MTF_103 && t.logo_stroke && t.logo_stroke_color.toLowerCase() !== "#000000";
+
+function darkColour(hex) {
+  const m = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(String(hex).trim());
+  if (!m) return false;
+  const [r, g, b] = m.slice(1).map((x) => parseInt(x, 16));
+  return 2126 * r + 7152 * g + 722 * b < 892500;
+}
 
 export function imageScale(t) {
   return Math.max(100, Math.min(150, toInt(t.image_scale)));
@@ -227,11 +251,19 @@ export function genConfig(t, a) {
   return L.join("\n") + "\n";
 }
 
-function creditLua(groups, indent = "\t\t") {
+function creditLua(groups, indent = "\t\t", images = {}) {
   return groups.map((g) => {
-    if (!g.rows.length) return `${indent}{ header = ${lq(g.header)} },`;
-    const rows = g.rows.map((r) => lq(r)).join(", ");
-    return `${indent}{ header = ${lq(g.header)}, rows = { ${rows} } },`;
+    const parts = g.header || !g.links ? [`header = ${lq(g.header)}`] : [];
+    if (g.rows.length) parts.push(`rows = { ${g.rows.map((r) => lq(r)).join(", ")} }`);
+    if (g.links) {
+      const links = g.links.map((link) => {
+        const keys = ["text", "url"].filter((k) => link[k]).map((k) => `${k} = ${lq(link[k])}`);
+        if (images[link.index]) keys.push(`image = ${lq(images[link.index])}`);
+        return `{ ${keys.join(", ")} }`;
+      });
+      parts.push(`links = { ${links.join(", ")} }`);
+    }
+    return `${indent}{ ${parts.join(", ")} },`;
   });
 }
 
@@ -252,6 +284,9 @@ export function genTheme(t, a, env) {
     L.push(`local function ${P}_LogoPath(ctx)`,
       `\tif ctx.settings.get("LogoVariant") == "alt" and getTexture(${P}_Config.LOGO_ALT) then`,
       `\t\treturn ${P}_Config.LOGO_ALT`, "\tend", "\treturn nil", "end", "");
+  }
+  if (t.layouts.includes("raised")) {
+    L.push(`local function ${P}_RaisedCentreY(ctx)`, "\treturn ctx.height / 2", "end", "");
   }
   const stacked = t.layouts.includes("left");
   if (stacked) {
@@ -346,10 +381,10 @@ export function genTheme(t, a, env) {
     `\tassetPrefix = ${lq(P)},`,
     `\tsettingsFolder = ${lq(t.theme_id)},`, "");
   const groups = finalCreditGroups(t);
-  if (groups.length) L.push("\tcredits = {", ...creditLua(groups), "\t},");
+  if (groups.length) L.push("\tcredits = {", ...creditLua(groups, "\t\t", a.link_images), "\t},");
   const footer = [];
   if (t.about.trim()) footer.push({ header: "About this Mod:", rows: [t.about.trim()] });
-  footer.push({ header: stampText(), rows: [] });
+  footer.push(stampGroup());
   L.push("\tcreditsFooter = {", ...creditLua(footer), "\t},");
 
   if (t.layouts.length) {
@@ -357,16 +392,18 @@ export function genTheme(t, a, env) {
     L.push("", "\tlayouts = {");
     const extras = {
       rail: 'preset = "keep"',
+      raised: `preset = "keep", alignY = ${P}_RaisedCentreY`,
       left: `preset = "keep", alignY = ${P}_LeftCentreY, alignX = ${P}_LeftX`,
       strip: 'preset = "strip"',
-      carousel: 'preset = "carousel", carouselAlign = "centre"',
+      carousel: 'preset = "carousel", carouselAlign = "centre"' + (EMIT_MTF_103 && t.carousel_bar ? ", carouselBar = true" : ""),
       cards_wide: 'preset = "cards", cardWidth = 1228',
       cards_vertical: 'preset = "cards", cardOrientation = "vertical"',
     };
     for (const lid of t.layouts) {
       const suffix = LAYOUTS[lid][1];
       const base = `\t\t{ id = "${lid}", name = "IGUI_${P}_${suffix}", `;
-      L.push(base + extras[lid] + " },");
+      const offset = lid === "left" && EMIT_MTF_103 ? Math.max(-100, Math.min(800, toInt(t.stacked_offset_x))) : 0;
+      L.push(base + extras[lid] + (offset ? `, offsetX = ${offset}` : "") + " },");
     }
     L.push("\t},", `\tdefaultLayout = "${dflt}",`);
   }
@@ -400,6 +437,20 @@ export function genTheme(t, a, env) {
     logo.push(`\t\tpath = ${P}_LogoPath,`);
     n += 1;
   }
+  if (EMIT_HIDE_LOGO && t.logo_hidden) {
+    logo.push("\t\thidden = true,");
+    n += 1;
+  }
+  if (EMIT_MTF_103 && t.logo_stroke) {
+    logo.push("\t\tstroke = true,");
+    const width = Math.max(1, Math.min(10, t.logo_stroke_width));
+    if (width !== 2) logo.push(`\t\tstrokeWidth = ${width},`);
+    if (colouredStroke(t)) {
+      const [r, g, b] = tintChannels(t.logo_stroke_color);
+      logo.push(`\t\tstrokeColor = { r = ${fixed(r, 3)}, g = ${fixed(g, 3)}, b = ${fixed(b, 3)} },`);
+    }
+    n += 1;
+  }
   if (n || t.logo_slide) L.push("", ...logo, "\t},");
 
   if (t.tracks.length) {
@@ -417,6 +468,21 @@ export function genTheme(t, a, env) {
   if (t.list_highlight === "caption" && t.highlight_tint_on) {
     const [hr, hg, hb] = tintChannels(t.highlight_tint);
     menu.push(`\t\tlistHighlightTint = { r = ${fixed(hr, 3)}, g = ${fixed(hg, 3)}, b = ${fixed(hb, 3)} },`);
+  }
+  if (EMIT_TEXT_COLOUR) {
+    for (const [field, wanted, colour] of [["textColor", t.text_tint_on, t.text_tint],
+      ["textColorInverted", t.list_highlight === "white" && t.text_inverted_on, t.text_inverted]]) {
+      if (wanted) {
+        const [r, g, b] = tintChannels(colour);
+        menu.push(`\t\t${field} = { r = ${fixed(r, 3)}, g = ${fixed(g, 3)}, b = ${fixed(b, 3)} },`);
+      }
+    }
+  }
+  if (EMIT_MTF_103 && t.hover_box_on) {
+    const [r, g, b] = tintChannels(t.hover_box);
+    const alpha = Math.max(0, Math.min(100, t.hover_box_alpha)) / 100;
+    const a = alpha < 1 ? `, a = ${fixed(alpha, 3)}` : "";
+    menu.push(`\t\thighlightColor = { r = ${fixed(r, 3)}, g = ${fixed(g, 3)}, b = ${fixed(b, 3)}${a} },`);
   }
   if (t.fonts.length) {
     menu.push("\t\tfonts = {");
@@ -437,15 +503,19 @@ export function genTheme(t, a, env) {
   if (a.card_default) {
     L.push("", "\tcardPhoto = function(buttonId)", `\t\treturn ${P}_Config.CARD_DEFAULT_PHOTO`, "\tend,");
   }
+  const look = [];
   if (t.caption || t.caption_tint_on || needsCaptionArt(t)) {
-    const look = [];
     if (t.caption_tint_on || needsCaptionArt(t)) {
       const [r, g, b] = tintChannels(t.caption_tint_on ? t.caption_tint : "#000000");
       look.push(`\t\t\tcaptionTint = { r = ${fixed(r, 3)}, g = ${fixed(g, 3)}, b = ${fixed(b, 3)} },`);
     }
     if (EMIT_CAPTION_UNDER_BORDER) look.push("\t\t\tcaptionUnderBorder = true,");
-    if (look.length) L.push("", "\tcards = {", "\t\tlook = {", ...look, "\t\t},", "\t},");
   }
+  if (EMIT_MTF_103 && t.outline_tint_on) {
+    const [r, g, b] = tintChannels(t.outline_tint);
+    look.push(`\t\t\toutline = { color = { r = ${fixed(r, 3)}, g = ${fixed(g, 3)}, b = ${fixed(b, 3)} } },`);
+  }
+  if (look.length) L.push("", "\tcards = {", "\t\tlook = {", ...look, "\t\t},", "\t},");
 
   if (t.buttons_instant) L.push("", '\treveal = { fadeMs = 0, slide = "none" },');
 
@@ -498,7 +568,7 @@ export function genModinfo(t) {
   const desc = t.description.trim().replace(/\r/g, "").replace(/[\x00-\x09\x0b-\x1f\x7f]/g, "").replace(/\n/g, " <LINE> ");
   const lines = [`name=${oneLine(t.name)}`, `id=${modId(t)}`, `description=${desc}`, "poster=poster.png",
     `author=${oneLine(t.author)}`, "icon=icon.png", "require=ObnoxMenuThemeFrameworkB42",
-    "loadAfter=ObnoxMenuThemeFrameworkB42", `versionMin=${oneLine(t.version_min)}`,
+    "loadModAfter=ObnoxMenuThemeFrameworkB42", `versionMin=${oneLine(t.version_min)}`,
     `modversion=${oneLine(t.mod_version)}`];
   return lines.join("\r\n") + "\r\n";
 }
@@ -512,7 +582,7 @@ export function buildMod(theme, env) {
   const modDir = `${root}/Contents/mods/${t.theme_id}`;
   const m42 = `${modDir}/42`;
   const files = [];
-  const a = { bgs: [], tracks: [], clips: [], card_default: "", logo_alt: "" };
+  const a = { bgs: [], tracks: [], clips: [], card_default: "", logo_alt: "", link_images: {} };
   const out = mapPaths(t, (p) => p);
   const finalRel = (p) => `Contents/mods/${t.theme_id}/42/${p}`;
   const png = (key, path) => files.push({ path, kind: "png", key });
@@ -526,6 +596,10 @@ export function buildMod(theme, env) {
     out.backgrounds[i] = finalRel(rel);
   });
 
+  // a coloured stroke is drawn from a white copy of the logo's shape, <logo name>_Mask.png (MTF finds it by name)
+  const mask = (attr, rel) => {
+    if (t[attr] && colouredStroke(t)) files.push({ path: `${m42}/${rel.replace(/\.png$/, "_Mask.png")}`, kind: "mask", key: t[attr] });
+  };
   const conv = (attr, rel) => {
     const src = t[attr];
     if (src) {
@@ -535,8 +609,9 @@ export function buildMod(theme, env) {
     }
     return "";
   };
-  conv("logo", `media/ui/logos/${P}_Menu_Logo.png`);
+  mask("logo", conv("logo", `media/ui/logos/${P}_Menu_Logo.png`));
   a.logo_alt = conv("logo_alt", `media/ui/logos/${P}_Menu_Logo_Alt.png`);
+  mask("logo_alt", a.logo_alt);
   conv("options_icon", `media/ui/icons/${P}_Options_Icon.png`);
   conv("strip", `media/ui/layout/${P}_Strip.png`);
   conv("arrow_h", `media/ui/layout/${P}_Arrow_H.png`);
@@ -551,6 +626,16 @@ export function buildMod(theme, env) {
       png(src, `${m42}/${rel}`);
       out.cards[bid] = finalRel(rel);
     }
+  }
+
+  if (EMIT_MTF_103) {
+    t.credit_links.forEach((link, i) => {
+      if (!link.image) return;
+      const rel = `media/ui/credits/${P}_Link_${i + 1}.png`;
+      png(link.image, `${m42}/${rel}`);
+      a.link_images[i] = rel;
+      out.credit_links[i].image = finalRel(rel);
+    });
   }
 
   if (t.fonts.length) {

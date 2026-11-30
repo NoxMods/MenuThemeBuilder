@@ -1,5 +1,5 @@
 import {
-  BUTTON_IDS, LAYOUTS, TRANSITIONS, autoPrefix, creditScreenGroups, finalCreditGroups, modId, newClip, parseCredits, slug,
+  BUTTON_IDS, EMIT_HIDE_LOGO, EMIT_MTF_103, EMIT_TEXT_COLOUR, LAYOUTS, TRANSITIONS, autoPrefix, creditScreenGroups, finalCreditGroups, modId, newClip, newLink, parseCredits, slug,
 } from "./model.js";
 import { fontFamilyName, loadFontFace } from "./fontgen.js";
 import { GOOGLE_FONT_NAMES, downloadGoogleFont } from "./googlefonts.js";
@@ -414,6 +414,8 @@ function layoutTab(c) {
 
   const fade = numberField(t, "Logo fade-in time", T, "logo_fade_ms", 0, 10000, 100, { suffix: "ms", help: "How long the logo takes to appear. 0 = it appears instantly.", after: () => states() });
   const slide = checkField(t, "Logo also slides down a little while it fades in", T, "logo_slide");
+  const hideLogo = checkField(t, "Hide the main menu logo (players can still turn it on in Menu Theme Settings)", T, "logo_hidden");
+  const strokeOn = checkField(t, "Logo Stroke", T, "logo_stroke", () => strokeStates());
   const instant = checkField(t, "Menu buttons appear instantly (no fade-in)", T, "buttons_instant");
   const allOff = button("Turn off ALL animations", () => {
     Object.assign(T(), { no_transition: true, drift: false, logo_fade_ms: 0, logo_slide: false, buttons_instant: true });
@@ -473,15 +475,64 @@ function layoutTab(c) {
   }
   t.syncs.push(() => setValue(hlColor, T().highlight_tint), hlStates);
 
+  const textOn = checkField(t, "Colour the button text", T, "text_tint_on", () => textStates());
+  const invOn = checkField(t, "Colour the text on the Inverted Hover box (black otherwise)", T, "text_inverted_on", () => textStates());
+  const picker = (key) => {
+    const input = h("input", { type: "color", class: "color" });
+    input.addEventListener("input", () => {
+      T()[key] = input.value;
+      redrawTiles();
+      c.touch();
+    });
+    return input;
+  };
+  const textColor = picker("text_tint");
+  const invColor = picker("text_inverted");
+  function textStates() {
+    const white = T().list_highlight === "white";
+    textColor.disabled = !T().text_tint_on;
+    invOn.input.disabled = !white;
+    invColor.disabled = !(white && T().text_inverted_on);
+    redrawTiles();
+  }
+  for (const tile of tiles) tile.wrap.addEventListener("click", textStates);
+  t.syncs.push(() => { setValue(textColor, T().text_tint); setValue(invColor, T().text_inverted); }, textStates);
+
+  const strokeColor = picker("logo_stroke_color");
+  const strokeWidth = numberField(t, "Logo Stroke thickness", T, "logo_stroke_width", 1, 10, 1, { suffix: "px", help: "Pixels at 1080p." });
+  function strokeStates() {
+    strokeColor.disabled = !T().logo_stroke;
+    strokeWidth.input.disabled = !T().logo_stroke;
+  }
+  t.syncs.push(() => setValue(strokeColor, T().logo_stroke_color), strokeStates);
+
+  const boxOn = checkField(t, "Colour the hover box (white otherwise)", T, "hover_box_on", () => boxStates());
+  const boxColor = picker("hover_box");
+  const boxAlpha = numberField(t, "Hover box opacity", T, "hover_box_alpha", 0, 100, 5, { suffix: "%", after: () => redrawTiles() });
+  function boxStates() {
+    boxColor.disabled = !T().hover_box_on;
+    boxAlpha.input.disabled = !T().hover_box_on;
+    redrawTiles();
+  }
+  t.syncs.push(() => setValue(boxColor, T().hover_box), boxStates);
+
+  const carouselBar = checkField(t, "Bar behind the Carousel (uses the Strip bar art, or a plain black bar)", T, "carousel_bar");
+  const stackedOffset = numberField(t, "Stacked Horizontal Button Offset", T, "stacked_offset_x", -100, 800, 5,
+    { suffix: "px", help: "Pixels at 1080p. 0 lines the buttons up with the settings button's left edge; positive moves them right." });
+  t.syncs.push(() => { stackedOffset.input.disabled = !T().layouts.includes("left"); });
+  layoutBox.addEventListener("change", () => { stackedOffset.input.disabled = !T().layouts.includes("left"); });
+  t.syncs.push(() => { carouselBar.input.disabled = !T().layouts.includes("carousel"); });
+  layoutBox.addEventListener("change", () => { carouselBar.input.disabled = !T().layouts.includes("carousel"); });
+
   const opt = imageField(t, "Settings button icon", "240x240. MTF has its own if empty.", T, "options_icon");
   const strip = imageField(t, "Strip bar art", "1920x128. Used by Strip and Carousel layouts.", T, "strip");
   const ah = imageField(t, "Horizontal arrow", "128x128, facing left.", T, "arrow_h");
   const av = imageField(t, "Vertical arrow", "256x64, facing up.", T, "arrow_v");
 
   const el = h("div", { class: "tab-body" },
-    group("Button layouts offered to the player", layoutBox, row("Layout shown first", defaultSel),
+    group("Button layouts offered to the player", layoutBox, row("Layout shown first", defaultSel), ...(EMIT_MTF_103 ? [carouselBar.el, stackedOffset.el] : []),
       note("Two or more layouts give the player a 'Button Layout' choice. With none, the vanilla list is kept.")),
-    group("Logo", logo.el, scale.el, place.el, lx.el, ly.el, centreBtns,
+    group("Logo", ...(EMIT_HIDE_LOGO ? [hideLogo.el] : []), ...(EMIT_MTF_103 ? [h("div", { class: "row-inline" }, strokeOn.el, strokeColor), strokeWidth.el] : []), logo.el, scale.el, place.el, lx.el, ly.el, centreBtns,
       note("Turn on 'Grid' in the preview to see the screen centre and your logo's centre."),
       details("Alternative logo (optional)", logoAlt.el)),
     group("Menu animations", fade.el, slide.el, instant.el,
@@ -491,6 +542,13 @@ function layoutTab(c) {
       h("div", { class: "tiles" }, tiles.map((x) => x.wrap)),
       note('"Caption bar" uses the caption art from the Cards tab. To change its colour, turn on "Colour the highlight". With no caption art, the page makes a plain bar for you.'),
       h("div", { class: "row-inline" }, hlOn.el, hlColor)),
+    ...(EMIT_TEXT_COLOUR ? [group("Button text colour",
+      note("The text of the menu buttons in every layout. The second colour is what the text turns under Inverted Hover, including on the Strip and Carousel."),
+      h("div", { class: "row-inline" }, textOn.el, textColor),
+      h("div", { class: "row-inline" }, invOn.el, invColor))] : []),
+    ...(EMIT_MTF_103 ? [group("Hover box",
+      note("The box behind the button under the mouse: Inverted Hover in the Zomboid list, and always on the Strip and Carousel. On a dark or faint box the text keeps its colour."),
+      h("div", { class: "row-inline" }, boxOn.el, boxColor), boxAlpha.el)] : []),
     details("More art (optional)", opt.el, strip.el, ah.el, av.el));
   return finish(t, el);
 }
@@ -507,6 +565,16 @@ function cardsTab(c) {
     drawSample();
     c.touch();
   });
+  const outlineOn = checkField(t, "Colour the outline of the selected card (white otherwise)", T, "outline_tint_on", () => outlineStates());
+  const outlineColor = h("input", { type: "color", class: "color" });
+  outlineColor.addEventListener("input", () => {
+    T().outline_tint = outlineColor.value;
+    c.touch();
+  });
+  function outlineStates() {
+    outlineColor.disabled = !T().outline_tint_on;
+  }
+  t.syncs.push(() => setValue(outlineColor, T().outline_tint), outlineStates);
   const sample = h("canvas", { width: 213, height: 120, class: "sample" });
   function drawSample() {
     const ctx = sample.getContext("2d");
@@ -529,6 +597,7 @@ function cardsTab(c) {
     def.el,
     group("Name bar of the cards", caption.el, h("div", { class: "row-inline" }, tintOn.el, color),
       note("This is how a card's name bar will look:"), sample),
+    ...(EMIT_MTF_103 ? [group("Outline of the selected card", h("div", { class: "row-inline" }, outlineOn.el, outlineColor))] : []),
     details("A different picture for each button (optional)", ...per.map((p) => p.el)));
   return finish(t, el);
 }
@@ -730,6 +799,7 @@ function creditsTab(c) {
     for (const g of creditScreenGroups(T())) {
       if (g.header) lines.push(g.header);
       for (const r of g.rows) lines.push("    " + r);
+      for (const link of g.links || []) lines.push("    " + (link.text || (link.image ? "(picture)" : link.url)) + (link.url ? "  → " + link.url : ""));
       lines.push("");
     }
     result.textContent = lines.join("\n").trim() || "(no credits yet)";
@@ -787,6 +857,63 @@ function creditsTab(c) {
     autoMusic.el.hidden = !(hasRole("music") || T().auto_music);
     autoFonts.el.hidden = !(hasRole("fonts") || T().auto_fonts);
   }
+  const linkBody = h("div", { class: "rows" });
+  let shownLinks = null;
+  function linkRow(link, i) {
+    const input = (key, placeholder, extra) => {
+      const el = h("input", { type: "text", value: link[key], placeholder, ...extra });
+      el.addEventListener("input", () => {
+        link[key] = el.value;
+        updateResult();
+        c.touch();
+      });
+      return el;
+    };
+    const file = h("input", { type: "file", accept: "image/png,image/jpeg,image/webp,image/gif,image/bmp", hidden: true });
+    file.addEventListener("change", async () => {
+      const f = file.files[0];
+      file.value = "";
+      if (!f) return;
+      try {
+        link.image = await c.store.addImage(f);
+        renderLinks();
+        c.touch();
+      } catch (e) {
+        c.notice(e.message, "error");
+      }
+    });
+    return h("div", { class: "credit-link" },
+      input("role", "Role", { list: "credit-roles" }), input("text", "Text"), input("url", "https://…"),
+      button(link.image ? "Remove picture" : "Picture…", () => {
+        if (!link.image) return file.click();
+        link.image = "";
+        renderLinks();
+        c.touch();
+      }, { title: "Optional picture shown instead of a text link" }),
+      button("✕", () => {
+        T().credit_links.splice(i, 1);
+        renderLinks();
+        c.touch();
+      }, { title: "Remove the link" }),
+      file);
+  }
+  function renderLinks() {
+    shownLinks = T().credit_links;
+    linkBody.replaceChildren(...shownLinks.map(linkRow));
+    updateResult();
+  }
+  const addLink = button("Add link", () => {
+    T().credit_links.push(newLink());
+    renderLinks();
+    c.touch();
+  });
+  const linkGroup = group("Links (optional)",
+    note("A clickable link or picture under a credits heading, opened in the Steam overlay. Addresses must start with https://. Players can open them with a mouse or controller."),
+    linkBody, h("div", { class: "btns" }, addLink));
+  t.syncs.push(() => {
+    if (T().credit_links !== shownLinks) renderLinks();
+  });
+
   const about = textField(t, "About this mod (optional)", T, "about", { area: true, rows: 3, help: "A short text shown at the very bottom of the Credits tab." });
   t.syncs.push(() => {
     if (T().credits_text !== last) {
@@ -800,7 +927,7 @@ function creditsTab(c) {
   const el = h("div", { class: "tab-body" },
     note("Credits are shown in the Theme's Settings window. Each line has a role (Music, Fonts...) and a name; lines with the same role are grouped for you - no # needed."),
     auto.el, h("div", { class: "track head credit-head" }, h("span", {}, "Role"), h("span", {}, "Name / text")), body,
-    h("div", { class: "btns" }, addSel, roleList), autoMusic.el, autoFonts.el,
+    h("div", { class: "btns" }, addSel, roleList), autoMusic.el, autoFonts.el, ...(EMIT_MTF_103 ? [linkGroup] : []),
     h("h3", {}, "How it will look in the game"), result, about.el);
   return finish(t, el);
 }

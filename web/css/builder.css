@@ -175,6 +175,8 @@ input.color { width: 4rem; height: 2rem; padding: 0; background: none; border: 1
 .track input[type="number"] { width: 100%; }
 .credit { display: grid; grid-template-columns: 9rem minmax(0, 1fr) auto auto auto; gap: 0.4rem; align-items: center; }
 .credit-head { grid-template-columns: 9rem minmax(0, 1fr); }
+.credit-link { display: grid; grid-template-columns: 7rem minmax(0, 1fr) minmax(0, 1.5fr) auto auto; gap: 0.4rem; align-items: center; margin-bottom: 0.4rem; }
+@media (max-width: 700px) { .credit-link { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } }
 @media (max-width: 640px) {
   .track { grid-template-columns: 1.4rem minmax(0, 1fr) auto auto auto; }
   .track > :nth-child(3), .track > :nth-child(4) { grid-column: 2 / -1; }
