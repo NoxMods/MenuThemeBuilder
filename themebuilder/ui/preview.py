@@ -1,3 +1,4 @@
+import math
 import os
 
 from PySide6.QtCore import Qt, QRectF, QTimer, QPointF, QVariantAnimation, Signal, QSize
@@ -6,10 +7,11 @@ from PySide6.QtGui import (QColor, QFont, QFontMetricsF, QImageReader, QLinearGr
 from PySide6.QtWidgets import QCheckBox, QComboBox, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
 from ..fontgen import family_for
-from ..model import LAYOUTS
+from ..model import EMIT_MTF_103, EMIT_TEXT_COLOUR, LAYOUTS
 from .widgets import note, draw_centered_ink
 
 LABELS = ["CONTINUE", "SOLO", "MULTIPLAYER", "MODS", "OPTIONS"]
+DEFAULT_ARROW = os.path.join(os.path.dirname(__file__), "MTF_Arrow_H.png")
 STYLE_NAMES = {"slide": "Horizontal slide", "slidedown": "Vertical slide", "fade": "Fade"}
 
 
@@ -75,6 +77,28 @@ def tinted(pm, color, key):
     return out
 
 
+def stroke_offsets(t):
+    """Where MTF puts the copies for a stroke t pixels thick."""
+    if t <= 4:
+        return [(dx * t, dy * t) for dx in (-1, 0, 1) for dy in (-1, 0, 1) if dx or dy]
+
+    def ring(count, radius):
+        return [(math.cos(i * 2 * math.pi / count) * radius, math.sin(i * 2 * math.pi / count) * radius) for i in range(count)]
+    return ring(24, t) + ring(12, t / 2)
+
+
+def silhouette(pm, color):
+    """The picture's shape in one flat colour (the logo stroke)."""
+    out = QPixmap(pm.size())
+    out.fill(Qt.transparent)
+    painter = QPainter(out)
+    painter.drawPixmap(0, 0, pm)
+    painter.setCompositionMode(QPainter.CompositionMode_SourceIn)
+    painter.fillRect(out.rect(), color)
+    painter.end()
+    return out
+
+
 def caption_pixmap(t):
     """The caption bar art with the theme's tint applied, or None when the theme has no caption art."""
     pm = load_pm(t.caption, 1024)
@@ -92,23 +116,35 @@ def draw_caption_bar(p, rect, t):
         p.fillRect(rect, QColor(t.caption_tint) if t.caption_tint_on else QColor(0, 0, 0, 200))
 
 
+def text_colour(t, plain="white"):
+    """The button text colour, or `plain` when the Theme sets none."""
+    return QColor(t.text_tint if EMIT_TEXT_COLOUR and t.text_tint_on else plain)
+
+
 def draw_list_highlight(p, box, t, mode):
     """How the vanilla list highlights a hovered button for each 'list_highlight' mode. Returns the text colour."""
     if mode == "white":
-        p.fillRect(box, QColor("white"))
-        return QColor("black")
+        own = EMIT_MTF_103 and t.hover_box_on
+        colour = QColor(t.hover_box if own else "white")
+        alpha = max(0, min(100, t.hover_box_alpha)) / 100 if own else 1.0
+        light = (colour.redF() + colour.greenF() + colour.blueF()) * alpha >= 1.5
+        colour.setAlphaF(alpha)
+        p.fillRect(box, colour)
+        if not light:    # MTF inverts the text only on a box that is light and solid enough
+            return text_colour(t)
+        return QColor(t.text_inverted if EMIT_TEXT_COLOUR and t.text_inverted_on else "black")
     if mode == "caption":
         art = load_pm(t.caption, 1024)
         if art is not None:
             if t.highlight_tint_on:
                 art = tinted(art, QColor(t.highlight_tint), t.caption + "|highlight")
             p.drawPixmap(box, art, QRectF(art.rect()))   # without a colour MTF draws the art as it is
-            return QColor("white")
+            return text_colour(t)
         if t.highlight_tint_on:
             p.fillRect(box, QColor(t.highlight_tint))    # the builder makes a plain white bar for MTF to tint
-            return QColor("white")
+            return text_colour(t)
     p.fillRect(box, QColor(77, 77, 77, 128))
-    return QColor("white")
+    return text_colour(t)
 
 
 # ------------------------------------------------------------------ main canvas --------
@@ -208,6 +244,10 @@ class Canvas(QWidget):
             if self.layout_id == "left":
                 x, y = 1920 - 50 - ww, 50
             lrect = QRectF(r.x() + x * s, r.y() + y * s, ww * s, hh * s)
+            if EMIT_MTF_103 and t.logo_stroke:
+                shape = silhouette(logo, QColor(t.logo_stroke_color))
+                for dx, dy in stroke_offsets(max(1, min(10, t.logo_stroke_width))):
+                    p.drawPixmap(lrect.translated(dx * s, dy * s), shape, QRectF(shape.rect()))
             p.drawPixmap(lrect, logo, QRectF(logo.rect()))
             self._logo = (lrect, x, y, ww, hh)
 
@@ -219,13 +259,20 @@ class Canvas(QWidget):
         font.setPixelSize(max(6, int(26 * s * (t.font_scale / 100.0 if fam else 1))))
         p.setFont(font)
         lid = self.layout_id
-        if lid == "rail":
+        if lid in ("rail", "raised"):
             fm = QFontMetricsF(font)
             pad = 20 * s
+            first = r.y() + r.height() * 0.52
+            if lid == "raised":
+                first = r.y() + r.height() * 0.5 - (len(LABELS) - 1) / 2.0 * 52 * s + fm.ascent() / 2
+                lb = self._logo[0] if self._logo is not None else None
+                # only a logo that is over the list pushes it down
+                if lb is not None and lb.left() < r.x() + (90 + 220) * s and lb.right() > r.x() + 90 * s:
+                    first = max(first, lb.bottom() + 12 * s + fm.ascent())
             for i, name in enumerate(LABELS):
                 x = r.x() + 90 * s
-                y = r.y() + r.height() * 0.52 + i * 52 * s
-                col = QColor("white")
+                y = first + i * 52 * s
+                col = text_colour(t)
                 if i == 1:     # pretend the mouse is over the 2nd button
                     row_h = fm.height() + 6 * s
                     box = QRectF(x - pad, y - fm.ascent() - 3 * s, fm.horizontalAdvance("MULTIPLAYER") + 2 * pad, row_h)
@@ -237,9 +284,9 @@ class Canvas(QWidget):
             pad = 20 * s
             count = len(LABELS)
             for i, name in enumerate(LABELS):
-                x = r.x() + 78 * s
+                x = r.x() + max(0, 78 + (t.stacked_offset_x if EMIT_MTF_103 else 0)) * s
                 y = r.y() + r.height() * 0.5 + (i - (count - 1) / 2.0) * 52 * s + fm.ascent() / 2
-                col = QColor("white")
+                col = text_colour(t)
                 if i == 1:
                     row_h = fm.height() + 6 * s
                     box = QRectF(x - pad, y - fm.ascent() - 3 * s, fm.horizontalAdvance("MULTIPLAYER") + 2 * pad, row_h)
@@ -265,25 +312,35 @@ class Canvas(QWidget):
                     p.fillRect(box, QColor(40, 44, 50, 220))
                 bar = QRectF(box.x(), box.bottom() - 34 * s, box.width(), 34 * s)
                 draw_caption_bar(p, bar, t)
-                p.setPen(QColor("white"))
+                p.setPen(text_colour(t))
                 draw_centered_ink(p, bar, name)
                 if i == 0:
-                    p.setPen(QPen(QColor("white"), max(1, 2 * s)))
+                    p.setPen(QPen(QColor(t.outline_tint if EMIT_MTF_103 and t.outline_tint_on else "white"), max(1, 2 * s)))
                     p.setBrush(Qt.NoBrush)
                     p.drawRect(box)
         elif lid in ("strip", "carousel"):
             bar = QRectF(r.x(), r.bottom() - 110 * s, r.width(), 90 * s)
             st = load_pm(t.strip, 960)
-            if st:
-                p.drawPixmap(bar, st, QRectF(st.rect()))
-            else:
-                p.fillRect(bar, QColor(0, 0, 0, 215))
-            p.setPen(QColor("white"))
+            behind = bar
+            if lid == "carousel":
+                behind = QRectF(bar.center().x() - 340 * s, bar.y(), 680 * s, bar.height())
+            if lid == "strip" or (EMIT_MTF_103 and t.carousel_bar):
+                if st:
+                    p.drawPixmap(behind, st, QRectF(st.rect()))
+                else:
+                    p.fillRect(behind, QColor(0, 0, 0, 215))
+            p.setPen(text_colour(t))
             if lid == "strip":
                 for i, name in enumerate(LABELS):
-                    draw_centered_ink(p, QRectF(r.x() + (60 + i * 300) * s, bar.y(), 280 * s, bar.height()), name)
+                    cell = QRectF(r.x() + (60 + i * 300) * s, bar.y(), 280 * s, bar.height())
+                    # the second button is shown with the mouse over it (MTF's hover box)
+                    p.setPen(draw_list_highlight(p, cell.adjusted(60 * s, bar.height() * 0.2, -60 * s, -bar.height() * 0.2), t, "white")
+                             if i == 1 else text_colour(t))
+                    draw_centered_ink(p, cell, name)
             else:
-                arrow = load_pm(t.arrow_h, 128)
+                # MTF gives its own arrows only to a theme that ships neither arrow image
+                own = t.arrow_h or t.arrow_v
+                arrow = load_pm(t.arrow_h if own else DEFAULT_ARROW, 128)
                 if arrow:
                     side = 64 * s
                     left = QRectF(bar.center().x() - 260 * s - side / 2, bar.center().y() - side / 2, side, side)
@@ -291,6 +348,8 @@ class Canvas(QWidget):
                     p.drawPixmap(left, arrow, QRectF(arrow.rect()))
                     flipped = arrow.transformed(QTransform().scale(-1, 1))
                     p.drawPixmap(right, flipped, QRectF(flipped.rect()))
+                    option = QRectF(bar.center().x() - 140 * s, bar.center().y() - 32 * s, 280 * s, 64 * s)
+                    p.setPen(draw_list_highlight(p, option, t, "white"))
                     draw_centered_ink(p, bar, "SOLO")
                 else:
                     draw_centered_ink(p, bar, "◀    SOLO    ▶")
@@ -474,7 +533,7 @@ class HighlightGallery(QWidget):
             for i, name in enumerate(("CONTINUE", "SOLO", "MULTIPLAYER", "MODS")):
                 x = tile.x() + 26
                 y = tile.y() + row * (i + 0.9)
-                col = QColor("#dddddd")
+                col = text_colour(t, "#dddddd")
                 if i == 1:
                     box = QRectF(x - 12, y - fm.ascent() - 2, fm.horizontalAdvance("MULTIPLAYER") + 24, fm.height() + 4)
                     col = draw_list_highlight(p, box, t, mode)

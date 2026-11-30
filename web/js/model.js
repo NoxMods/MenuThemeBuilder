@@ -2,12 +2,19 @@ import { basename, pyTitle, stem } from "./util.js";
 import { BUILDER_VERSION } from "./version.js";
 
 export const PROJECT_FILE = "ThemeProject.json";
+// Needs Menu Theme Framework 1.0.3 (logo.hidden). On since the MTF 1.0.3 release.
+export const EMIT_HIDE_LOGO = true;
+// Needs Menu Theme Framework 1.0.3 (menu.textColor, menu.textColorInverted). On since the MTF 1.0.3 release.
+export const EMIT_TEXT_COLOUR = true;
+// Needs Menu Theme Framework 1.0.3 (card outline colour, carouselBar, credits links, logo.stroke, menu.highlightColor). On since the MTF 1.0.3 release.
+export const EMIT_MTF_103 = true;
 
 export const BUTTON_IDS = ["LATESTSAVE", "SOLO", "COOP", "MULTIPLAYER", "OPTIONS", "MODS",
   "WORKSHOP", "TUTORIAL", "CREDITS", "EXIT", "LOAD"];
 
 export const LAYOUTS = {
   rail: ["Zomboid (vanilla list)", "LayoutRail", "Zomboid"],
+  ...(EMIT_MTF_103 ? { raised: ["Raised", "LayoutRaised", "Raised"] } : {}),
   left: ["Stacked", "LayoutLeft", "Stacked"],
   strip: ["Strip", "LayoutStrip", "Strip"],
   carousel: ["Carousel", "LayoutCarousel", "Carousel"],
@@ -31,6 +38,10 @@ export function newTrack() {
 export function newClip() {
   return { video: "", still: "", sound: "", width: 1920, height: 1080, length_ms: 0,
     sound_volume: 100, restart_video: false, restart_sound: false };
+}
+
+export function newLink() {
+  return { role: "", text: "", url: "", image: "" };
 }
 
 export function newTheme() {
@@ -60,12 +71,17 @@ export function newTheme() {
     logo_alt: "",
     logo_scale: 100,
     logo_slide: true,
+    logo_hidden: false,
+    logo_stroke: false,
+    logo_stroke_color: "#000000",
+    logo_stroke_width: 2,
     buttons_instant: false,
     logo_place: "default",
     logo_x: 60,
     logo_y: 40,
     options_icon: "",
-    layouts: ["rail", "left", "strip", "carousel", "cards_wide", "cards_vertical"],
+    stacked_offset_x: 0,
+    layouts: ["rail", ...(EMIT_MTF_103 ? ["raised"] : []), "left", "strip", "carousel", "cards_wide", "cards_vertical"],
     default_layout: "cards_wide",
     strip: "",
     arrow_h: "",
@@ -76,6 +92,16 @@ export function newTheme() {
     caption_tint: "#000000",
     highlight_tint_on: false,
     highlight_tint: "#ffffff",
+    text_tint_on: false,
+    text_tint: "#ffffff",
+    text_inverted_on: false,
+    text_inverted: "#000000",
+    hover_box_on: false,
+    hover_box: "#ffffff",
+    hover_box_alpha: 100,
+    outline_tint_on: false,
+    outline_tint: "#ffffff",
+    carousel_bar: false,
     card_default: "",
     cards: {},
     fonts: [],
@@ -88,6 +114,7 @@ export function newTheme() {
     default_bg_mode: "images",
     clips: [],
     credits_text: "",
+    credit_links: [],
     auto_credits: true,
     auto_music: false,
     auto_fonts: false,
@@ -166,6 +193,19 @@ export function finalCreditGroups(t) {
   if (t.auto_music) add("Music", t.tracks.map((tr) => tr.title || stem(tr.path)));
   if (t.auto_fonts) add("Fonts", t.fonts.filter((f) => f.file).map((f) => f.name));
   for (const g of parseCredits(t.credits_text)) add(g.header, g.rows);
+  if (EMIT_MTF_103) {
+    t.credit_links.forEach((link, index) => {
+      const entry = { index, text: link.text.trim(), url: link.url.trim(), image: link.image };
+      if (!(entry.text || entry.url || entry.image)) return;
+      const header = creditHeader(link.role || "Links");
+      let group = groups.find((g) => g.header.toLowerCase() === header.toLowerCase());
+      if (!group) {
+        group = { header, rows: [] };
+        groups.push(group);
+      }
+      (group.links ||= []).push(entry);
+    });
+  }
   add("Menu Theme Builder", [BUILDER_CREDIT]);
   return groups;
 }
@@ -174,11 +214,20 @@ export function stampText() {
   return `Built with Menu Theme Builder (Version ${BUILDER_VERSION})`;
 }
 
+export const BUILDER_URL = "https://obnox.dev/MenuThemeBuilder";
+
+// The last credits entry: the stamp, as a link to the Builder once MTF 1.0.3 can draw one (older MTF ignores links, so
+// until then it stays a plain heading).
+export function stampGroup() {
+  if (EMIT_MTF_103) return { header: "", rows: [], links: [{ index: -1, text: stampText(), url: BUILDER_URL, image: "" }] };
+  return { header: stampText(), rows: [] };
+}
+
 export function creditScreenGroups(t) {
   const groups = finalCreditGroups(t);
   groups.push({ header: "Menu Theme Framework:", rows: ["ObnoxiouslyNoxious"] });
   if (t.about.trim()) groups.push({ header: "About this Mod:", rows: [t.about.trim()] });
-  groups.push({ header: stampText(), rows: [] });
+  groups.push(stampGroup());
   return groups;
 }
 
@@ -194,6 +243,7 @@ export function mapPaths(theme, fn) {
   for (const [k, v] of Object.entries(t.cards)) if (v) cards[k] = fn(v);
   t.cards = cards;
   for (const tr of t.tracks) tr.path = tr.path ? fn(tr.path) : "";
+  for (const link of t.credit_links) link.image = link.image ? fn(link.image) : "";
   for (const c of t.clips) {
     c.video = c.video ? fn(c.video) : "";
     c.still = c.still ? fn(c.still) : "";
@@ -231,7 +281,9 @@ export function loadProject(data) {
   if (!fonts.length && typeof data.font_file === "string" && data.font_file) {
     fonts = [{ file: data.font_file, name: coerce(data.font_name, ""), scale: coerce(data.font_scale, 100), license: coerce(data.font_license, "") }];
   }
+  const links = items(data.credit_links).map((x) => build(newLink, x));
   const rest = { ...data };
+  delete rest.credit_links;
   delete rest.tracks;
   delete rest.clips;
   delete rest.fonts;
@@ -239,6 +291,7 @@ export function loadProject(data) {
   t.tracks = tracks;
   t.clips = clips;
   t.fonts = fonts;
+  t.credit_links = links;
   t.backgrounds = t.backgrounds.filter((p) => typeof p === "string");
   t.layouts = t.layouts.filter((i) => Object.prototype.hasOwnProperty.call(LAYOUTS, i));
   const cards = {};

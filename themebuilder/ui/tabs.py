@@ -9,7 +9,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QColorDialog, QComb
 
 from ..mediainfo import read_ogg_info, read_bik_info
 from ..fontgen import family_for
-from ..model import (Track, Clip, LAYOUTS, TRANSITIONS, BUTTON_IDS, slug, auto_prefix, parse_credits,
+from ..model import (EMIT_HIDE_LOGO, EMIT_MTF_103, EMIT_TEXT_COLOUR, CreditLink, Track, Clip, LAYOUTS, TRANSITIONS, BUTTON_IDS, slug, auto_prefix, parse_credits,
                      final_credit_groups, credit_screen_groups)
 from .fonts_dialog import FontBrowser
 from .preview import HighlightGallery, CaptionSample, natural_size
@@ -677,6 +677,16 @@ class LayoutTab(BaseTab):
         row.addWidget(self.default, 1)
         v.addLayout(row)
         v.addWidget(note("Two or more layouts give the player a 'Button Layout' choice. With none, the vanilla list is kept."))
+        self.carousel_bar = QCheckBox("Bar behind the Carousel (uses the Strip bar art, or a plain black bar)")
+        self.carousel_bar.setVisible(EMIT_MTF_103)
+        v.addWidget(self.carousel_bar)
+        self.stacked_offset = spin(-100, 800, 5, " px")
+        self.stacked_offset_row = QWidget()
+        sof = QFormLayout(self.stacked_offset_row)
+        sof.setContentsMargins(0, 0, 0, 0)
+        sof.addRow("Stacked Horizontal Button Offset (at 1080p)", self.stacked_offset)
+        self.stacked_offset_row.setVisible(EMIT_MTF_103)
+        v.addWidget(self.stacked_offset_row)
         lay.addWidget(box)
 
         # --- logo
@@ -731,6 +741,25 @@ class LayoutTab(BaseTab):
         self.logo_slide = QCheckBox("Logo also slides down a little while it fades in")
         self.btn_instant = QCheckBox("Menu buttons appear instantly (no fade-in)")
         av.addWidget(self.logo_slide)
+        self.logo_hidden = QCheckBox("Hide the main menu logo (players can still turn it on in Menu Theme Settings)")
+        self.logo_hidden.setVisible(EMIT_HIDE_LOGO)
+        av.addWidget(self.logo_hidden)
+        self.logo_stroke = QCheckBox("Logo Stroke")
+        self.stroke_btn = QPushButton()
+        stroke_row = QHBoxLayout()
+        stroke_row.addWidget(self.logo_stroke)
+        stroke_row.addWidget(self.stroke_btn)
+        stroke_row.addStretch(1)
+        self.logo_stroke.setVisible(EMIT_MTF_103)
+        self.stroke_btn.setVisible(EMIT_MTF_103)
+        av.addLayout(stroke_row)
+        self.stroke_width = spin(1, 10, 1, " px")
+        self.stroke_width_row = QWidget()
+        swf = QFormLayout(self.stroke_width_row)
+        swf.setContentsMargins(0, 0, 0, 0)
+        swf.addRow("Logo Stroke thickness (at 1080p)", self.stroke_width)
+        self.stroke_width_row.setVisible(EMIT_MTF_103)
+        av.addWidget(self.stroke_width_row)
         av.addWidget(self.btn_instant)
         av.addWidget(note("The change between background images has its own switch in the Backgrounds tab."))
         self.all_off = QPushButton("Turn off ALL animations")
@@ -756,6 +785,43 @@ class LayoutTab(BaseTab):
                           "\"Colour the highlight\". With no caption art, the tool makes a plain bar for you."))
         lay.addWidget(hbox)
 
+        # --- button text colour (held until MTF 1.0.3)
+        tbox = QGroupBox("Button text colour")
+        tv = QVBoxLayout(tbox)
+        tv.addWidget(note("The text of the menu buttons in every layout. The second colour is what the text turns under "
+                          "Inverted Hover, including on the Strip and Carousel."))
+        self.text_on = QCheckBox("Colour the button text")
+        self.text_btn = QPushButton()
+        self.inv_on = QCheckBox("Colour the text on the Inverted Hover box (black otherwise)")
+        self.inv_btn = QPushButton()
+        for check, button in ((self.text_on, self.text_btn), (self.inv_on, self.inv_btn)):
+            row = QHBoxLayout()
+            row.addWidget(check)
+            row.addWidget(button)
+            row.addStretch(1)
+            tv.addLayout(row)
+        tbox.setVisible(EMIT_TEXT_COLOUR)
+        lay.addWidget(tbox)
+
+        # --- hover box (held until MTF 1.0.3)
+        bbox = QGroupBox("Hover box")
+        bv = QVBoxLayout(bbox)
+        bv.addWidget(note("The box behind the button under the mouse: Inverted Hover in the Zomboid list, and always on the "
+                          "Strip and Carousel. On a dark or faint box the text keeps its colour."))
+        self.box_on = QCheckBox("Colour the hover box (white otherwise)")
+        self.box_btn = QPushButton()
+        brow = QHBoxLayout()
+        brow.addWidget(self.box_on)
+        brow.addWidget(self.box_btn)
+        brow.addStretch(1)
+        bv.addLayout(brow)
+        self.box_alpha = spin(0, 100, 5, " %")
+        bf = QFormLayout()
+        bf.addRow("Hover box opacity", self.box_alpha)
+        bv.addLayout(bf)
+        bbox.setVisible(EMIT_MTF_103)
+        lay.addWidget(bbox)
+
         # --- optional art
         extra = CollapsibleSection("More art (optional)")
         self.opt = ImagePicker("Settings button icon", "240x240. MTF has its own if empty.", (240, 240), (50, 50))
@@ -780,6 +846,13 @@ class LayoutTab(BaseTab):
         self.ly.valueChanged.connect(lambda v: self._set("logo_y", v))
         self.logo_fade.valueChanged.connect(lambda v: (self._set("logo_fade_ms", v), self._sync()))
         self.logo_slide.toggled.connect(lambda v: self._set("logo_slide", v))
+        self.logo_hidden.toggled.connect(lambda v: self._set("logo_hidden", v))
+        self.logo_stroke.toggled.connect(lambda v: (self._set("logo_stroke", v), self._hl_states()))
+        self.stroke_width.valueChanged.connect(lambda v: (self._set("logo_stroke_width", v), self._hl_states()))
+        self.stroke_btn.clicked.connect(lambda: self._pick_text_color("logo_stroke_color", "Logo Stroke colour"))
+        self.box_on.toggled.connect(lambda v: (self._set("hover_box_on", v), self._hl_states()))
+        self.box_btn.clicked.connect(lambda: self._pick_text_color("hover_box", "Hover box colour"))
+        self.box_alpha.valueChanged.connect(lambda v: (self._set("hover_box_alpha", v), self._hl_states()))
         self.btn_instant.toggled.connect(lambda v: self._set("buttons_instant", v))
         self.all_off.clicked.connect(self._all_off)
         self.center_x.clicked.connect(lambda: self._centre(False))
@@ -787,6 +860,12 @@ class LayoutTab(BaseTab):
         self.hl.chosen.connect(self._highlight)
         self.hl_tint_on.toggled.connect(lambda v: (self._set("highlight_tint_on", v), self._hl_states()))
         self.hl_tint_btn.clicked.connect(self._pick_hl_color)
+        self.carousel_bar.toggled.connect(lambda v: self._set("carousel_bar", v))
+        self.stacked_offset.valueChanged.connect(lambda v: self._set("stacked_offset_x", v))
+        self.text_on.toggled.connect(lambda v: (self._set("text_tint_on", v), self._hl_states()))
+        self.inv_on.toggled.connect(lambda v: (self._set("text_inverted_on", v), self._hl_states()))
+        self.text_btn.clicked.connect(lambda: self._pick_text_color("text_tint", "Button text colour"))
+        self.inv_btn.clicked.connect(lambda: self._pick_text_color("text_inverted", "Inverted Hover text colour"))
 
     def _set(self, a, v):
         if self.t is None or self._loading:
@@ -805,7 +884,27 @@ class LayoutTab(BaseTab):
         c = QColor(t.highlight_tint)
         fg = "#000" if c.lightness() > 140 else "#fff"
         self.hl_tint_btn.setStyleSheet(f"background:{t.highlight_tint}; color:{fg}; border:1px solid #888;")
+        white = t.list_highlight == "white"
+        self.text_btn.setEnabled(t.text_tint_on)
+        self.inv_on.setEnabled(white)
+        self.inv_btn.setEnabled(white and t.text_inverted_on)
+        self.box_btn.setEnabled(t.hover_box_on)
+        self.stroke_btn.setEnabled(t.logo_stroke)
+        self.stroke_width.setEnabled(t.logo_stroke)
+        self.box_alpha.setEnabled(t.hover_box_on)
+        for button, value in ((self.text_btn, t.text_tint), (self.inv_btn, t.text_inverted), (self.box_btn, t.hover_box),
+                              (self.stroke_btn, t.logo_stroke_color)):
+            button.setText(value)
+            fg = "#000" if QColor(value).lightness() > 140 else "#fff"
+            button.setStyleSheet(f"background:{value}; color:{fg}; border:1px solid #888;")
         self.hl.update()
+
+    def _pick_text_color(self, field, title):
+        c = QColorDialog.getColor(QColor(getattr(self.t, field)), self, title)
+        if c.isValid():
+            setattr(self.t, field, c.name())
+            self._hl_states()
+            self.touch()
 
     def _pick_hl_color(self):
         c = QColorDialog.getColor(QColor(self.t.highlight_tint), self, "Highlight colour")
@@ -871,6 +970,11 @@ class LayoutTab(BaseTab):
         self.ly.setValue(t.logo_y)
         self.logo_fade.setValue(t.logo_fade_ms)
         self.logo_slide.setChecked(t.logo_slide)
+        self.logo_hidden.setChecked(t.logo_hidden)
+        self.logo_stroke.setChecked(t.logo_stroke)
+        self.stroke_width.setValue(t.logo_stroke_width)
+        self.box_on.setChecked(t.hover_box_on)
+        self.box_alpha.setValue(t.hover_box_alpha)
         self.btn_instant.setChecked(t.buttons_instant)
         self.opt.set_path(t.options_icon)
         self.strip.set_path(t.strip)
@@ -878,6 +982,12 @@ class LayoutTab(BaseTab):
         self.av.set_path(t.arrow_v)
         self.hl.set_theme(t)
         self.hl_tint_on.setChecked(t.highlight_tint_on)
+        self.text_on.setChecked(t.text_tint_on)
+        self.carousel_bar.setChecked(t.carousel_bar)
+        self.carousel_bar.setEnabled("carousel" in t.layouts)
+        self.stacked_offset.setValue(t.stacked_offset_x)
+        self.stacked_offset.setEnabled("left" in t.layouts)
+        self.inv_on.setChecked(t.text_inverted_on)
         self._hl_states()
         self._sync()
 
@@ -897,6 +1007,8 @@ class LayoutTab(BaseTab):
         if self.t is None or self._loading:
             return
         self.t.layouts = [lid for lid, cb in self.checks.items() if cb.isChecked()]
+        self.carousel_bar.setEnabled("carousel" in self.t.layouts)
+        self.stacked_offset.setEnabled("left" in self.t.layouts)
         self._fill_default()
         if self.default.count():
             self.t.default_layout = self.default.currentData()
@@ -944,6 +1056,17 @@ class CardsTab(BaseTab):
         cv.addWidget(self.sample, 0, Qt.AlignLeft)
         lay.addWidget(cbox)
 
+        obox = QGroupBox("Outline of the selected card")
+        orow = QHBoxLayout(obox)
+        self.outline_on = QCheckBox("Colour the outline (white otherwise)")
+        self.outline_btn = QPushButton()
+        self.outline_btn.setFixedWidth(90)
+        orow.addWidget(self.outline_on)
+        orow.addWidget(self.outline_btn)
+        orow.addStretch(1)
+        obox.setVisible(EMIT_MTF_103)
+        lay.addWidget(obox)
+
         per = CollapsibleSection("A different picture for each button (optional)")
         self.pickers = {}
         for bid in BUTTON_IDS:
@@ -960,6 +1083,23 @@ class CardsTab(BaseTab):
         self.caption.changed.connect(lambda p: self._set("caption", p))
         self.tint_on.toggled.connect(lambda v: self._set("caption_tint_on", v))
         self.tint_btn.clicked.connect(self._pick_color)
+        self.outline_on.toggled.connect(lambda v: self._set("outline_tint_on", v))
+        self.outline_btn.clicked.connect(self._pick_outline)
+
+    def _paint_outline(self):
+        t = self.t
+        self.outline_on.setChecked(t.outline_tint_on)
+        self.outline_btn.setEnabled(t.outline_tint_on)
+        self.outline_btn.setText(t.outline_tint)
+        fg = "#000" if QColor(t.outline_tint).lightness() > 140 else "#fff"
+        self.outline_btn.setStyleSheet(f"background:{t.outline_tint}; color:{fg}; border:1px solid #888;")
+
+    def _pick_outline(self):
+        c = QColorDialog.getColor(QColor(self.t.outline_tint), self, "Outline colour")
+        if c.isValid():
+            self.t.outline_tint = c.name()
+            self._paint_outline()
+            self.touch()
 
     def _set(self, a, v):
         if self.t is None or self._loading:
@@ -967,6 +1107,7 @@ class CardsTab(BaseTab):
         setattr(self.t, a, v)
         self.sample.update()
         self._paint_btn()
+        self._paint_outline()
         self.touch()
 
     def _card(self, bid, path):
@@ -1150,6 +1291,30 @@ class CreditsTab(BaseTab):
         row.addStretch(1)
         lay.addLayout(row)
 
+        links = QGroupBox("Links (optional)")
+        lk = QVBoxLayout(links)
+        lk.addWidget(note("A clickable link or picture under a credits heading, opened in the Steam overlay. "
+                          "Addresses must start with https://. Players can open them with a mouse or controller."))
+        self.links = QTableWidget(0, 4)
+        self.links.setHorizontalHeaderLabels(["Role", "Text", "Address", "Picture"])
+        self.links.horizontalHeader().setSectionResizeMode(2, QHeaderView.Stretch)
+        self.links.verticalHeader().setVisible(False)
+        self.links.setSelectionBehavior(QAbstractItemView.SelectRows)
+        self.links.setSelectionMode(QAbstractItemView.SingleSelection)
+        self.links.setMinimumHeight(120)
+        lk.addWidget(self.links)
+        lrow = QHBoxLayout()
+        for label, slot in (("Add link", self._add_link), ("Remove", self._remove_link),
+                            ("Choose picture", self._link_picture), ("Clear picture", self._clear_link_picture)):
+            button = QPushButton(label)
+            button.clicked.connect(lambda checked=False, f=slot: f())
+            lrow.addWidget(button)
+        lrow.addStretch(1)
+        lk.addLayout(lrow)
+        links.setVisible(EMIT_MTF_103)
+        self.links.itemChanged.connect(self._link_edited)
+        lay.addWidget(links)
+
         self.auto_music = QCheckBox("Auto generate for Music (the titles of my tracks)")
         self.auto_fonts = QCheckBox("Auto generate for Fonts (the names of my fonts)")
         lay.addWidget(self.auto_music)
@@ -1290,6 +1455,60 @@ class CreditsTab(BaseTab):
         self._fill_table(rows, n)
         self._commit()
 
+    def _fill_links(self, current=-1):
+        was = self._loading
+        self._loading = True
+        self.links.setRowCount(0)
+        for i, link in enumerate(self.t.credit_links):
+            self.links.insertRow(i)
+            for col, value in enumerate((link.role, link.text, link.url, Path(link.image).name if link.image else "")):
+                item = QTableWidgetItem(value)
+                if col == 3:
+                    item.setFlags(item.flags() & ~Qt.ItemIsEditable)
+                self.links.setItem(i, col, item)
+        if current >= 0:
+            self.links.selectRow(current)
+        self._loading = was
+
+    def _links_changed(self, current=-1):
+        self._fill_links(current)
+        self._update_result()
+        self.touch()
+
+    def _add_link(self):
+        if self.t is None:
+            return
+        self.t.credit_links.append(CreditLink())
+        self._links_changed(len(self.t.credit_links) - 1)
+
+    def _remove_link(self):
+        r = self.links.currentRow()
+        if self.t is not None and 0 <= r < len(self.t.credit_links):
+            del self.t.credit_links[r]
+            self._links_changed()
+
+    def _link_picture(self):
+        r = self.links.currentRow()
+        if self.t is None or not 0 <= r < len(self.t.credit_links):
+            return
+        path, _ = QFileDialog.getOpenFileName(self, "Choose a picture", "", IMG_FILTER)
+        if path:
+            self.t.credit_links[r].image = path
+            self._links_changed(r)
+
+    def _clear_link_picture(self):
+        r = self.links.currentRow()
+        if self.t is not None and 0 <= r < len(self.t.credit_links):
+            self.t.credit_links[r].image = ""
+            self._links_changed(r)
+
+    def _link_edited(self, item):
+        if self.t is None or self._loading or item.column() > 2:
+            return
+        setattr(self.t.credit_links[item.row()], ("role", "text", "url")[item.column()], item.text())
+        self._update_result()
+        self.touch()
+
     def _update_result(self):
         if self.t is None:
             return
@@ -1298,6 +1517,9 @@ class CreditsTab(BaseTab):
             if g["header"]:
                 lines.append(g["header"])
             lines.extend("    " + r for r in g["rows"])
+            for link in g.get("links", []):
+                shown = link["text"] or ("(picture)" if link["image"] else link["url"])
+                lines.append("    " + shown + ("  → " + link["url"] if link["url"] else ""))
             lines.append("")
         self.result.setPlainText("\n".join(lines).strip() or "(no credits yet)")
 

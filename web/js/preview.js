@@ -1,4 +1,4 @@
-import { LAYOUTS } from "./model.js";
+import { EMIT_HIDE_LOGO, EMIT_MTF_103, EMIT_TEXT_COLOUR, LAYOUTS } from "./model.js";
 
 const FONT = '"Segoe UI", "Helvetica Neue", Arial, sans-serif';
 export const LABELS = ["CONTINUE", "SOLO", "MULTIPLAYER", "MODS", "OPTIONS"];
@@ -8,6 +8,15 @@ export const MENU = { icon: 48, cornerPad: 24, margin: 32, buttonH: 38, cornerLe
 
 const defaultIcon = new Image();
 defaultIcon.src = new URL("../img/MTF_Options_Icon.png", import.meta.url).href;
+const defaultArrow = new Image();
+defaultArrow.src = new URL("../img/MTF_Arrow_H.png", import.meta.url).href;
+
+// MTF gives its own arrows only to a theme that ships neither arrow image.
+function arrowArt(t, store) {
+  const art = store.bitmap(t.arrow_h, 128);
+  if (art || t.arrow_h || t.arrow_v) return art;
+  return defaultArrow.complete && defaultArrow.naturalWidth ? defaultArrow : null;
+}
 
 export function optionsIconBox(t, store) {
   const bmp = store.bitmap(t.options_icon, 256);
@@ -62,6 +71,29 @@ function tinted(bmp, color, key) {
   return c;
 }
 
+// Where MTF puts the copies for a stroke t pixels thick.
+function strokeOffsets(t) {
+  if (t <= 4) return [[-t, -t], [-t, 0], [-t, t], [0, -t], [0, t], [t, -t], [t, 0], [t, t]];
+  const ring = (count, radius) => Array.from({ length: count }, (_, i) => {
+    const angle = (i * 2 * Math.PI) / count;
+    return [Math.cos(angle) * radius, Math.sin(angle) * radius];
+  });
+  return [...ring(24, t), ...ring(12, t / 2)];
+}
+
+// The picture's shape in one flat colour (the logo stroke).
+function silhouette(bmp, color) {
+  const c = document.createElement("canvas");
+  c.width = bmp.width;
+  c.height = bmp.height;
+  const x = c.getContext("2d");
+  x.drawImage(bmp, 0, 0);
+  x.globalCompositeOperation = "source-in";
+  x.fillStyle = color;
+  x.fillRect(0, 0, c.width, c.height);
+  return c;
+}
+
 function captionArt(t, store) {
   const bmp = store.bitmap(t.caption, 1024);
   if (!bmp) return null;
@@ -78,27 +110,41 @@ export function drawCaptionBar(ctx, r, t, store) {
   }
 }
 
+// The button text colour, or `plain` when the Theme sets none.
+export function textColour(t, plain = "#fff") {
+  return EMIT_TEXT_COLOUR && t.text_tint_on ? t.text_tint : plain;
+}
+
 export function drawListHighlight(ctx, box, t, mode, store) {
   if (mode === "white") {
-    ctx.fillStyle = "#fff";
+    const own = EMIT_MTF_103 && t.hover_box_on;
+    const colour = own ? t.hover_box : "#ffffff";
+    const alpha = own ? Math.max(0, Math.min(100, t.hover_box_alpha)) / 100 : 1;
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.fillStyle = colour;
     ctx.fillRect(box.x, box.y, box.w, box.h);
-    return "#000";
+    ctx.restore();
+    // MTF inverts the text only on a box that is light and solid enough
+    const light = ([1, 3, 5].reduce((sum, i) => sum + parseInt(colour.slice(i, i + 2), 16), 0) / 255) * alpha >= 1.5;
+    if (!light) return textColour(t);
+    return EMIT_TEXT_COLOUR && t.text_inverted_on ? t.text_inverted : "#000";
   }
   if (mode === "caption") {
     const art = store.bitmap(t.caption, 1024);
     if (art) {
       ctx.drawImage(t.highlight_tint_on ? tinted(art, t.highlight_tint, t.caption + "|highlight") : art, box.x, box.y, box.w, box.h);
-      return "#fff";
+      return textColour(t);
     }
     if (t.highlight_tint_on) {
       ctx.fillStyle = t.highlight_tint;
       ctx.fillRect(box.x, box.y, box.w, box.h);
-      return "#fff";
+      return textColour(t);
     }
   }
   ctx.fillStyle = "rgba(77,77,77,0.5)";
   ctx.fillRect(box.x, box.y, box.w, box.h);
-  return "#fff";
+  return textColour(t);
 }
 
 export function drawArrow(ctx, art, cx, cy, side, flip) {
@@ -150,7 +196,7 @@ export function drawHighlightTile(ctx, w, h, t, mode, selected, store) {
   ["CONTINUE", "SOLO", "MULTIPLAYER", "MODS"].forEach((name, i) => {
     const x = 26;
     const y = row * (i + 0.9);
-    let col = "#dddddd";
+    let col = textColour(t, "#dddddd");
     if (i === 1) {
       const box = { x: x - 12, y: y - lm.ascent - 2, w: ctx.measureText("MULTIPLAYER").width + 24, h: lm.height + 4 };
       col = drawListHighlight(ctx, box, t, mode, store);
@@ -183,7 +229,7 @@ export function drawCaptionSample(ctx, w, h, t, store) {
   const bar = { x: box.x, y: box.y + box.h - 34, w: box.w, h: 34 };
   drawCaptionBar(ctx, bar, t, store);
   ctx.font = `bold 15px ${FONT}`;
-  ctx.fillStyle = "#fff";
+  ctx.fillStyle = textColour(t);
   drawCenteredInk(ctx, bar, "SOLO");
   ctx.strokeStyle = "#fff";
   ctx.lineWidth = 2;
@@ -421,18 +467,18 @@ export class Preview {
         const barH = fontPx + 2 * padY;
         const barEnd = Math.min(w, border + padX + textW + border + padX);
         drawCaptionBar(ctx, { x: X(x), y: Y(y + h - barH), w: barEnd * s, h: barH * s }, t, this.store);
-        ctx.fillStyle = "#fff";
+        ctx.fillStyle = textColour(t);
         ctx.textBaseline = "middle";
         ctx.textAlign = "left";
         ctx.fillText(name, X(x + border + padX), Y(y + h - barH / 2));
       } else if (selected) {
         drawCaptionBar(ctx, { x: X(x), y: Y(y + h - capH), w: w * s, h: capH * s }, t, this.store);
         ctx.font = `600 ${Math.round(capH * 0.55) * s}px ${FONT}`;
-        ctx.fillStyle = "#fff";
+        ctx.fillStyle = textColour(t);
         drawCenteredInk(ctx, { x: X(x), y: Y(y + h - capH), w: w * s, h: capH * s }, name);
       }
       if (selected) {
-        ctx.strokeStyle = "#fff";
+        ctx.strokeStyle = EMIT_MTF_103 && t.outline_tint_on ? t.outline_tint : "#fff";
         ctx.lineWidth = Math.max(1, thick * s);
         const half = ctx.lineWidth / 2;
         ctx.strokeRect(X(x) + half, Y(y) + half, w * s - ctx.lineWidth, h * s - ctx.lineWidth);
@@ -504,12 +550,18 @@ export class Preview {
     this.logoBox = null;
     const size = this.store.size(t.logo);
     const logo = this.store.bitmap(t.logo, 1000);
-    if (logo && size && size.w > 0 && size.h > 0) {
+    if (logo && size && size.w > 0 && size.h > 0 && !(EMIT_HIDE_LOGO && t.logo_hidden)) {
       const hh = (size.h * Math.max(1, t.logo_scale)) / 100;
       const ww = (hh * size.w) / size.h;
       let [x, y] = t.logo_place === "custom" ? [t.logo_x, t.logo_y] : [50, 50];
       if (this.layoutId === "left") [x, y] = [1920 - 50 - ww, 50];
       const lr = { x: r.x + x * s, y: r.y + y * s, w: ww * s, h: hh * s };
+      if (EMIT_MTF_103 && t.logo_stroke) {
+        const shape = silhouette(logo, t.logo_stroke_color);
+        for (const [dx, dy] of strokeOffsets(Math.max(1, Math.min(10, t.logo_stroke_width)))) {
+          ctx.drawImage(shape, lr.x + dx * s, lr.y + dy * s, lr.w, lr.h);
+        }
+      }
       ctx.drawImage(logo, lr.x, lr.y, lr.w, lr.h);
       this.logoBox = { lr, x, y, ww, hh };
     }
@@ -519,12 +571,19 @@ export class Preview {
     const lm = lineMetrics(ctx);
     const lid = this.layoutId;
     const icon = optionsIconBox(t, this.store);
-    if (lid === "rail") {
+    if (lid === "rail" || lid === "raised") {
       const pad = 20 * s;
+      let first = r.y + r.h * 0.52;
+      if (lid === "raised") {
+        first = r.y + r.h * 0.5 - ((LABELS.length - 1) / 2) * 52 * s + lm.ascent / 2;
+        const lb = this.logoBox && this.logoBox.lr;
+        // only a logo that is over the list pushes it down
+        if (lb && lb.x < r.x + (90 + 220) * s && lb.x + lb.w > r.x + 90 * s) first = Math.max(first, lb.y + lb.h + 12 * s + lm.ascent);
+      }
       LABELS.forEach((name, i) => {
         const x = r.x + 90 * s;
-        const y = r.y + r.h * 0.52 + i * 52 * s;
-        let col = "#fff";
+        const y = first + i * 52 * s;
+        let col = textColour(t);
         if (i === 1) {
           const box = { x: x - pad, y: y - lm.ascent - 3 * s, w: ctx.measureText("MULTIPLAYER").width + 2 * pad, h: lm.height + 6 * s };
           col = drawListHighlight(ctx, box, t, t.list_highlight, this.store);
@@ -537,9 +596,9 @@ export class Preview {
     } else if (lid === "left") {
       const pad = 20 * s;
       LABELS.forEach((name, i) => {
-        const x = r.x + 78 * s;
+        const x = r.x + Math.max(0, 78 + (EMIT_MTF_103 ? t.stacked_offset_x : 0)) * s;
         const y = r.y + r.h * 0.5 + (i - (LABELS.length - 1) / 2) * 52 * s + lm.ascent / 2;
-        let col = "#fff";
+        let col = textColour(t);
         if (i === 1) {
           const box = { x: x - pad, y: y - lm.ascent - 3 * s, w: ctx.measureText("MULTIPLAYER").width + 2 * pad, h: lm.height + 6 * s };
           col = drawListHighlight(ctx, box, t, t.list_highlight, this.store);
@@ -570,13 +629,20 @@ export class Preview {
       const drawn = region + 2 * (arrowSize + gap);
       const startX = spanL + fadeW + (inner - drawn) / 2;
       const rowX = startX + arrowSize + gap;
-      ctx.fillStyle = "#fff";
+      ctx.fillStyle = textColour(t);
       let x = rowX;
       LABELS.forEach((name, i) => {
+        if (i === 1) {
+          // the button under the mouse: MTF's hover box (white, or the Theme's own)
+          const box = { x: r.x + x * s, y: r.y + (stripY + (stripH - H) / 2) * s, w: widths[i] * s, h: H * s };
+          ctx.fillStyle = drawListHighlight(ctx, box, t, "white", this.store);
+        } else {
+          ctx.fillStyle = textColour(t);
+        }
         drawCenteredInk(ctx, { x: r.x + x * s, y: r.y + stripY * s, w: widths[i] * s, h: stripH * s }, name);
         x += widths[i] + gap;
       });
-      const arrow = this.store.bitmap(t.arrow_h, 128);
+      const arrow = arrowArt(t, this.store);
       const cy = r.y + (stripY + stripH / 2) * s;
       drawArrow(ctx, arrow, r.x + (startX + arrowSize / 2) * s, cy, arrowSize * s, false);
       drawArrow(ctx, arrow, r.x + (rowX + region + gap + arrowSize / 2) * s, cy, arrowSize * s, true);
@@ -591,9 +657,16 @@ export class Preview {
       const startX = (1920 - total) / 2;
       const panelX = startX + H + gap;
       const cy = r.y + (icon.y + icon.h / 2) * s;
-      ctx.fillStyle = "#fff";
+      if (EMIT_MTF_103 && t.carousel_bar) {
+        const margin = H;
+        const barH = Math.round(H * 1.7);
+        drawFadedBar(ctx, { x: r.x + (startX - margin) * s, y: cy - (barH / 2) * s, w: (total + 2 * margin) * s, h: barH * s }, this.store.bitmap(t.strip, 960), 0.1);
+      }
+      // shown with the mouse over it: MTF's hover box (white, or the Theme's own)
+      const option = { x: r.x + (panelX + gap) * s, y: cy - (H / 2) * s, w: (boxW - 2 * gap) * s, h: H * s };
+      ctx.fillStyle = drawListHighlight(ctx, option, t, "white", this.store);
       drawCenteredInk(ctx, { x: r.x + panelX * s, y: cy - (H / 2) * s, w: boxW * s, h: H * s }, "SOLO");
-      const arrow = this.store.bitmap(t.arrow_h, 128);
+      const arrow = arrowArt(t, this.store);
       drawArrow(ctx, arrow, r.x + (startX + H / 2) * s, cy, H * s, false);
       drawArrow(ctx, arrow, r.x + (panelX + boxW + gap + H / 2) * s, cy, H * s, true);
     }

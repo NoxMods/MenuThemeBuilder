@@ -8,8 +8,8 @@ from PySide6.QtCore import Qt, QRect
 from PySide6.QtGui import QColor, QFont, QImage, QImageReader, QPainter
 
 from . import APP_VERSION
-from .model import (Theme, LAYOUTS, BUTTON_IDS, sanitize_stem, PROJECT_FILE, map_paths,
-                    parse_credits, final_credit_groups, stamp_text)
+from .model import (EMIT_HIDE_LOGO, EMIT_MTF_103, EMIT_TEXT_COLOUR, Theme, LAYOUTS, BUTTON_IDS, sanitize_stem, PROJECT_FILE, map_paths,
+                    parse_credits, final_credit_groups, stamp_group)
 
 
 class BuildError(Exception):
@@ -17,6 +17,14 @@ class BuildError(Exception):
 
 
 # ---------------------------------------------------------------- validation ---------
+
+def dark_colour(value):
+    m = re.fullmatch(r"#([0-9a-fA-F]{2})([0-9a-fA-F]{2})([0-9a-fA-F]{2})", str(value).strip())
+    if not m:
+        return False
+    r, g, b = (int(x, 16) for x in m.groups())
+    return 2126 * r + 7152 * g + 722 * b < 892500
+
 
 def validate(t: Theme):
     """Return (errors, warnings)."""
@@ -62,6 +70,12 @@ def validate(t: Theme):
         need(getattr(t, a), what)
     for k, p in t.cards.items():
         need(p, f"Card {k}")
+    if EMIT_MTF_103:
+        for i, link in enumerate(t.credit_links, 1):
+            url = link.url.strip()
+            if url and not re.fullmatch(r"https://[^ \t\r\n\"<>]+", url):
+                errs.append(f"Credits link {i}: the address must start with https:// and have no spaces or quotes.")
+            need(link.image, f"Credits link {i} picture")
     if t.default_layout not in t.layouts and t.layouts:
         warns.append("The default layout is not among the enabled layouts; the first enabled one will be used.")
     for p in t.backgrounds:
@@ -69,6 +83,14 @@ def validate(t: Theme):
         s = r.size()
         if s.isValid() and (s.width() < 1920 or s.height() < 1080):
             warns.append(f"{Path(p).name} is {s.width()}x{s.height()}; 1920x1080 or larger is recommended.")
+    if EMIT_TEXT_COLOUR and t.text_tint_on and dark_colour(t.text_tint):
+        hard = []
+        if "strip" in t.layouts and not t.strip:
+            hard.append("Strip")
+        if "carousel" in t.layouts and not (EMIT_MTF_103 and t.carousel_bar and t.strip):
+            hard.append("Carousel")
+        if hard:
+            warns.append(f"Dark button text may be unreadable on the {' and '.join(hard)} Layout{'s' if len(hard) > 1 else ''}: the bar or picture behind it can be dark. Add light Strip art, or pick a lighter text colour.")
     need_pct = 100 + (int(t.drift_px) * 5 + 47) // 48
     if t.drift and int(t.drift_px) > 0 and t.backgrounds and image_scale(t) < need_pct:
         warns.append(f"Drift moves the Image {int(t.drift_px)} px, so a strip of the screen can show at its edge. Set Image scale to at least {need_pct}%.")
@@ -185,8 +207,24 @@ def put_png(src, dest: Path):
             raise BuildError(f"Could not convert to PNG: {src}")
 
 
-# Needs Menu Theme Framework 1.0.3 (the field is unknown, and only logs a warning, on older versions). Set True at the MTF 1.0.3 release.
-EMIT_CAPTION_UNDER_BORDER = False
+# Needs Menu Theme Framework 1.0.3 (the field is unknown, and only logs a warning, on older versions). On since the MTF 1.0.3 release.
+EMIT_CAPTION_UNDER_BORDER = True
+
+
+def coloured_stroke(t):
+    return EMIT_MTF_103 and t.logo_stroke and t.logo_stroke_color.lower() != "#000000"
+
+
+def put_mask(src, dest: Path):
+    """A white copy of the picture's shape: MTF draws a coloured logo stroke from it."""
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    img = _load_image(src).convertToFormat(QImage.Format_ARGB32_Premultiplied)
+    painter = QPainter(img)
+    painter.setCompositionMode(QPainter.CompositionMode_SourceIn)
+    painter.fillRect(img.rect(), QColor("white"))
+    painter.end()
+    if not img.save(str(dest), "PNG"):
+        raise BuildError(f"Could not write the logo shape: {dest.name}")
 
 
 def put_solid(dest: Path, w, h, color):
@@ -303,14 +341,22 @@ def gen_config(t, a):
     return "\n".join(L) + "\n"
 
 
-def _credit_lua(groups, indent="\t\t"):
+def _credit_lua(groups, indent="\t\t", images=None):
     out = []
     for g in groups:
-        if not g["rows"]:
-            out.append(f"{indent}{{ header = {lq(g['header'])} }},")
-            continue
-        rows = ", ".join(lq(r) for r in g["rows"])
-        out.append(f"{indent}{{ header = {lq(g['header'])}, rows = {{ {rows} }} }},")
+        parts = [f"header = {lq(g['header'])}"] if g["header"] or not g.get("links") else []
+        if g["rows"]:
+            parts.append("rows = { " + ", ".join(lq(r) for r in g["rows"]) + " }")
+        if g.get("links"):
+            links = []
+            for link in g["links"]:
+                keys = [f"{k} = {lq(link[k])}" for k in ("text", "url") if link[k]]
+                picture = (images or {}).get(link["index"])
+                if picture:
+                    keys.append(f"image = {lq(picture)}")
+                links.append("{ " + ", ".join(keys) + " }")
+            parts.append("links = { " + ", ".join(links) + " }")
+        out.append(f"{indent}{{ " + ", ".join(parts) + " },")
     return out
 
 
@@ -334,6 +380,8 @@ def gen_theme(t, a):
         L += [f"local function {P}_LogoPath(ctx)",
               f'\tif ctx.settings.get("LogoVariant") == "alt" and getTexture({P}_Config.LOGO_ALT) then',
               f"\t\treturn {P}_Config.LOGO_ALT", "\tend", "\treturn nil", "end", ""]
+    if "raised" in t.layouts:
+        L += [f"local function {P}_RaisedCentreY(ctx)", "\treturn ctx.height / 2", "end", ""]
     stacked = "left" in t.layouts
     if stacked:
         L += [f"local function {P}_LeftCentreY(ctx)", "\treturn ctx.height / 2", "end", "",
@@ -425,11 +473,11 @@ def gen_theme(t, a):
           f"\tsettingsFolder = {lq(t.theme_id)},", ""]
     groups = final_credit_groups(t)
     if groups:
-        L += ["\tcredits = {"] + _credit_lua(groups) + ["\t},"]
+        L += ["\tcredits = {"] + _credit_lua(groups, images=a["link_images"]) + ["\t},"]
     footer = []
     if t.about.strip():
         footer.append({"header": "About this Mod:", "rows": [t.about.strip()]})
-    footer.append({"header": stamp_text(), "rows": []})
+    footer.append(stamp_group())
     L += ["\tcreditsFooter = {"] + _credit_lua(footer) + ["\t},"]
 
     if t.layouts:
@@ -439,12 +487,15 @@ def gen_theme(t, a):
             suffix = LAYOUTS[lid][1]
             base = f'\t\t{{ id = "{lid}", name = "IGUI_{P}_{suffix}", '
             extra = {"rail": 'preset = "keep"',
+                     "raised": f'preset = "keep", alignY = {P}_RaisedCentreY',
                      "left": f'preset = "keep", alignY = {P}_LeftCentreY, alignX = {P}_LeftX',
                      "strip": 'preset = "strip"',
-                     "carousel": 'preset = "carousel", carouselAlign = "centre"',
+                     "carousel": 'preset = "carousel", carouselAlign = "centre"'
+                                 + (", carouselBar = true" if EMIT_MTF_103 and t.carousel_bar else ""),
                      "cards_wide": 'preset = "cards", cardWidth = 1228',
                      "cards_vertical": 'preset = "cards", cardOrientation = "vertical"'}[lid]
-            L.append(base + extra + " },")
+            offset = max(-100, min(800, int(t.stacked_offset_x))) if lid == "left" and EMIT_MTF_103 else 0
+            L.append(base + extra + (f", offsetX = {offset}" if offset else "") + " },")
         L += ["\t},", f'\tdefaultLayout = "{default}",']
 
     # settings
@@ -471,6 +522,16 @@ def gen_theme(t, a):
         logo.append(f"\t\tplace = {P}_LogoPlace,"); n += 1
     if a["logo_alt"]:
         logo.append(f"\t\tpath = {P}_LogoPath,"); n += 1
+    if EMIT_HIDE_LOGO and t.logo_hidden:
+        logo.append("\t\thidden = true,"); n += 1
+    if EMIT_MTF_103 and t.logo_stroke:
+        logo.append("\t\tstroke = true,"); n += 1
+        width = max(1, min(10, t.logo_stroke_width))
+        if width != 2:
+            logo.append(f"\t\tstrokeWidth = {width},")
+        if coloured_stroke(t):
+            c = QColor(t.logo_stroke_color)
+            logo.append(f"\t\tstrokeColor = {{ r = {c.redF():.3f}, g = {c.greenF():.3f}, b = {c.blueF():.3f} }},")
     if n or t.logo_slide:   # MTF's plain default is slide = 0, so the table is only needed to turn the slide on
         L += ["", *logo, "\t},"]
 
@@ -490,6 +551,17 @@ def gen_theme(t, a):
     if t.list_highlight == "caption" and t.highlight_tint_on:
         hc = QColor(t.highlight_tint)
         menu.append(f"\t\tlistHighlightTint = {{ r = {hc.redF():.3f}, g = {hc.greenF():.3f}, b = {hc.blueF():.3f} }},")
+    if EMIT_TEXT_COLOUR:
+        for field, wanted, colour in (("textColor", t.text_tint_on, t.text_tint),
+                                      ("textColorInverted", t.list_highlight == "white" and t.text_inverted_on, t.text_inverted)):
+            if wanted:
+                c = QColor(colour)
+                menu.append(f"\t\t{field} = {{ r = {c.redF():.3f}, g = {c.greenF():.3f}, b = {c.blueF():.3f} }},")
+    if EMIT_MTF_103 and t.hover_box_on:
+        c = QColor(t.hover_box)
+        alpha = max(0, min(100, t.hover_box_alpha)) / 100
+        opacity = f", a = {alpha:.3f}" if alpha < 1 else ""
+        menu.append(f"\t\thighlightColor = {{ r = {c.redF():.3f}, g = {c.greenF():.3f}, b = {c.blueF():.3f}{opacity} }},")
     if t.fonts:
         menu.append("\t\tfonts = {")
         for fp in font_plan(t):
@@ -508,15 +580,18 @@ def gen_theme(t, a):
 
     if a["card_default"]:
         L += ["", "\tcardPhoto = function(buttonId)", f"\t\treturn {P}_Config.CARD_DEFAULT_PHOTO", "\tend,"]
+    look = []
     if t.caption or t.caption_tint_on or needs_caption_art(t):
-        look = []
         if t.caption_tint_on or needs_caption_art(t):
             c = QColor(t.caption_tint) if t.caption_tint_on else QColor("black")
             look.append(f"\t\t\tcaptionTint = {{ r = {c.redF():.3f}, g = {c.greenF():.3f}, b = {c.blueF():.3f} }},")
         if EMIT_CAPTION_UNDER_BORDER:
             look.append("\t\t\tcaptionUnderBorder = true,")
-        if look:
-            L += ["", "\tcards = {", "\t\tlook = {"] + look + ["\t\t},", "\t},"]
+    if EMIT_MTF_103 and t.outline_tint_on:
+        c = QColor(t.outline_tint)
+        look.append(f"\t\t\toutline = {{ color = {{ r = {c.redF():.3f}, g = {c.greenF():.3f}, b = {c.blueF():.3f} }} }},")
+    if look:
+        L += ["", "\tcards = {", "\t\tlook = {"] + look + ["\t\t},", "\t},"]
 
     if t.buttons_instant:
         L += ["", "\treveal = { fadeMs = 0, slide = \"none\" },"]
@@ -565,7 +640,7 @@ def gen_modinfo(t):
     desc = re.sub(r"[\x00-\x09\x0b-\x1f\x7f]", "", t.description.strip().replace("\r", "")).replace("\n", " <LINE> ")
     lines = [f"name={one_line(t.name)}", f"id={t.mod_id}", f"description={desc}", "poster=poster.png",
              f"author={one_line(t.author)}", "icon=icon.png", "require=ObnoxMenuThemeFrameworkB42",
-             "loadAfter=ObnoxMenuThemeFrameworkB42", f"versionMin={one_line(t.version_min)}",
+             "loadModAfter=ObnoxMenuThemeFrameworkB42", f"versionMin={one_line(t.version_min)}",
              f"modversion={one_line(t.mod_version)}"]
     return "\r\n".join(lines) + "\r\n"
 
@@ -592,7 +667,7 @@ def build(theme: Theme, workshop_dir, allow_foreign_overwrite=False):
     m42 = mod / "42"
     media = m42 / "media"
     new_paths = {}   # id(src str) -> final absolute path; used to rewrite the project
-    a = {"bgs": [], "tracks": [], "clips": [], "card_default": "", "logo_alt": ""}
+    a = {"bgs": [], "tracks": [], "clips": [], "card_default": "", "logo_alt": "", "link_images": {}}
     out = map_paths(t, lambda p: p)   # copy we will rewrite
 
     def final(path_in_m42):
@@ -613,8 +688,13 @@ def build(theme: Theme, workshop_dir, allow_foreign_overwrite=False):
                 setattr(out, attr, final(rel))
                 return rel
             return ""
-        conv("logo", f"media/ui/logos/{P}_Menu_Logo.png")
+        # a coloured stroke is drawn from a white copy of the logo's shape, <logo name>_Mask.png (MTF finds it by name)
+        def mask(attr, rel):
+            if getattr(t, attr) and coloured_stroke(t):
+                put_mask(getattr(t, attr), m42 / (rel[:-4] + "_Mask.png"))
+        mask("logo", conv("logo", f"media/ui/logos/{P}_Menu_Logo.png"))
         a["logo_alt"] = conv("logo_alt", f"media/ui/logos/{P}_Menu_Logo_Alt.png")
+        mask("logo_alt", a["logo_alt"])
         conv("options_icon", f"media/ui/icons/{P}_Options_Icon.png")
         conv("strip", f"media/ui/layout/{P}_Strip.png")
         conv("arrow_h", f"media/ui/layout/{P}_Arrow_H.png")
@@ -629,6 +709,15 @@ def build(theme: Theme, workshop_dir, allow_foreign_overwrite=False):
                 rel = f"media/ui/cards/backgrounds/{P}_Card_{bid}.png"
                 put_png(src, m42 / rel)
                 out.cards[bid] = final(rel)
+
+        # pictures of credits links
+        if EMIT_MTF_103:
+            for i, link in enumerate(t.credit_links):
+                if link.image:
+                    rel = f"media/ui/credits/{P}_Link_{i + 1}.png"
+                    put_png(link.image, m42 / rel)
+                    a["link_images"][i] = rel
+                    out.credit_links[i].image = final(rel)
 
         # menu button font: the .ttf is turned into the game's bitmap font (5 sizes); the .ttf itself stays in the
         # project folder (not in the mod) so the theme can be edited again

@@ -90,6 +90,21 @@ export async function toPng(blob) {
   return canvasBlob(canvas);
 }
 
+// A white copy of the picture's shape: MTF draws a coloured logo stroke from it.
+export async function maskPng(blob) {
+  const bmp = await createImageBitmap(blob);
+  const canvas = document.createElement("canvas");
+  canvas.width = bmp.width;
+  canvas.height = bmp.height;
+  const x = canvas.getContext("2d");
+  x.drawImage(bmp, 0, 0);
+  x.globalCompositeOperation = "source-in";
+  x.fillStyle = "#fff";
+  x.fillRect(0, 0, canvas.width, canvas.height);
+  bmp.close();
+  return canvasBlob(canvas);
+}
+
 export async function solidPng(w, h, color) {
   const c = document.createElement("canvas");
   c.width = w;
