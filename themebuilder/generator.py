@@ -8,7 +8,7 @@ from PySide6.QtCore import Qt, QRect
 from PySide6.QtGui import QColor, QFont, QImage, QImageReader, QPainter
 
 from . import APP_VERSION
-from .model import (EMIT_HIDE_LOGO, EMIT_MTF_103, EMIT_TEXT_COLOUR, Theme, LAYOUTS, BUTTON_IDS, sanitize_stem, PROJECT_FILE, map_paths,
+from .model import (EMIT_HIDE_LOGO, EMIT_MTF_103, EMIT_MTF_104, EMIT_TEXT_COLOUR, Theme, LAYOUTS, BUTTON_IDS, sanitize_stem, PROJECT_FILE, map_paths,
                     parse_credits, final_credit_groups, stamp_group)
 
 
@@ -542,6 +542,12 @@ def gen_theme(t, a):
         L.append("\t},")
         if t.repeat_one:
             L.append("\tmusicRepeatOne = true,")
+        if EMIT_MTF_104 and t.music_sequential == "offer":
+            L.append("\tmusicSequential = true,")
+        if EMIT_MTF_104 and t.music_sequential == "default":
+            L.append("\tmusicSequential = \"default\",")
+        if EMIT_MTF_104 and t.music_sequential == "force":
+            L.append("\tmusicSequential = \"force\",")
     if has_vid:
         L += ["", f"\tvideo = {P}_Config.VIDEO,"]
 
@@ -587,6 +593,9 @@ def gen_theme(t, a):
             look.append(f"\t\t\tcaptionTint = {{ r = {c.redF():.3f}, g = {c.greenF():.3f}, b = {c.blueF():.3f} }},")
         if EMIT_CAPTION_UNDER_BORDER:
             look.append("\t\t\tcaptionUnderBorder = true,")
+    if EMIT_MTF_104 and t.border_tint_on:
+        c = QColor(t.border_tint)
+        look.append(f"\t\t\tborderColor = {{ r = {c.redF():.3f}, g = {c.greenF():.3f}, b = {c.blueF():.3f} }},")
     if EMIT_MTF_103 and t.outline_tint_on:
         c = QColor(t.outline_tint)
         look.append(f"\t\t\toutline = {{ color = {{ r = {c.redF():.3f}, g = {c.greenF():.3f}, b = {c.blueF():.3f} }} }},")
@@ -640,7 +649,7 @@ def gen_modinfo(t):
     desc = re.sub(r"[\x00-\x09\x0b-\x1f\x7f]", "", t.description.strip().replace("\r", "")).replace("\n", " <LINE> ")
     lines = [f"name={one_line(t.name)}", f"id={t.mod_id}", f"description={desc}", "poster=poster.png",
              f"author={one_line(t.author)}", "icon=icon.png", "require=ObnoxMenuThemeFrameworkB42",
-             "loadModAfter=ObnoxMenuThemeFrameworkB42", f"versionMin={one_line(t.version_min)}",
+             f"versionMin={one_line(t.version_min)}",
              f"modversion={one_line(t.mod_version)}"]
     return "\r\n".join(lines) + "\r\n"
 

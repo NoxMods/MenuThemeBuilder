@@ -7,7 +7,7 @@ from PySide6.QtGui import (QColor, QFont, QFontMetricsF, QImageReader, QLinearGr
 from PySide6.QtWidgets import QCheckBox, QComboBox, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
 from ..fontgen import family_for
-from ..model import EMIT_MTF_103, EMIT_TEXT_COLOUR, LAYOUTS
+from ..model import EMIT_MTF_103, EMIT_MTF_104, EMIT_TEXT_COLOUR, LAYOUTS
 from .widgets import note, draw_centered_ink
 
 LABELS = ["CONTINUE", "SOLO", "MULTIPLAYER", "MODS", "OPTIONS"]
@@ -310,6 +310,11 @@ class Canvas(QWidget):
                     p.drawPixmap(box, img, QRectF(img.rect()))
                 else:
                     p.fillRect(box, QColor(40, 44, 50, 220))
+                if EMIT_MTF_104 and t.border_tint_on:
+                    edge = max(2.0, 8 * s)
+                    p.setPen(QPen(QColor(t.border_tint), edge))
+                    p.setBrush(Qt.NoBrush)
+                    p.drawRect(box.adjusted(edge / 2, edge / 2, -edge / 2, -edge / 2))
                 bar = QRectF(box.x(), box.bottom() - 34 * s, box.width(), 34 * s)
                 draw_caption_bar(p, bar, t)
                 p.setPen(text_colour(t))
