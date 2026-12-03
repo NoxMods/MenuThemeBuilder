@@ -1,4 +1,4 @@
-import { EMIT_HIDE_LOGO, EMIT_MTF_103, EMIT_TEXT_COLOUR, LAYOUTS } from "./model.js";
+import { EMIT_HIDE_LOGO, EMIT_MTF_103, EMIT_MTF_104, EMIT_TEXT_COLOUR, LAYOUTS } from "./model.js";
 
 const FONT = '"Segoe UI", "Helvetica Neue", Arial, sans-serif';
 export const LABELS = ["CONTINUE", "SOLO", "MULTIPLAYER", "MODS", "OPTIONS"];
@@ -441,7 +441,7 @@ export class Preview {
     const drawCard = (i, x, y, w, h, vertical) => {
       const name = names[i];
       const selected = i === 0;
-      ctx.fillStyle = "#000";
+      ctx.fillStyle = EMIT_MTF_104 && t.border_tint_on ? t.border_tint : "#000";
       ctx.fillRect(X(x), Y(y), w * s, h * s);
       const pic = this.store.bitmap(t.cards[name] || "", 640) || defaultPic;
       const wx = x + border, wy = y + border, ww = w - 2 * border, wh = h - 2 * border;

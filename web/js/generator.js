@@ -1,5 +1,5 @@
 import {
-  BUTTON_IDS, EMIT_HIDE_LOGO, EMIT_MTF_103, EMIT_TEXT_COLOUR, LAYOUTS, PROJECT_FILE, finalCreditGroups, mapPaths, modId, sanitizeStem, stampGroup,
+  BUTTON_IDS, EMIT_HIDE_LOGO, EMIT_MTF_103, EMIT_MTF_104, EMIT_TEXT_COLOUR, LAYOUTS, PROJECT_FILE, finalCreditGroups, mapPaths, modId, sanitizeStem, stampGroup,
 } from "./model.js";
 import { basename, pyJsonDumps, pyRound, stem, toInt } from "./util.js";
 import { FONT_TIERS } from "./fontgen.js";
@@ -460,6 +460,9 @@ export function genTheme(t, a, env) {
     }
     L.push("\t},");
     if (t.repeat_one) L.push("\tmusicRepeatOne = true,");
+    if (EMIT_MTF_104 && t.music_sequential === "offer") L.push("\tmusicSequential = true,");
+    if (EMIT_MTF_104 && t.music_sequential === "default") L.push("\tmusicSequential = \"default\",");
+    if (EMIT_MTF_104 && t.music_sequential === "force") L.push("\tmusicSequential = \"force\",");
   }
   if (hasVid) L.push("", `\tvideo = ${P}_Config.VIDEO,`);
 
@@ -510,6 +513,10 @@ export function genTheme(t, a, env) {
       look.push(`\t\t\tcaptionTint = { r = ${fixed(r, 3)}, g = ${fixed(g, 3)}, b = ${fixed(b, 3)} },`);
     }
     if (EMIT_CAPTION_UNDER_BORDER) look.push("\t\t\tcaptionUnderBorder = true,");
+  }
+  if (EMIT_MTF_104 && t.border_tint_on) {
+    const [r, g, b] = tintChannels(t.border_tint);
+    look.push(`\t\t\tborderColor = { r = ${fixed(r, 3)}, g = ${fixed(g, 3)}, b = ${fixed(b, 3)} },`);
   }
   if (EMIT_MTF_103 && t.outline_tint_on) {
     const [r, g, b] = tintChannels(t.outline_tint);
@@ -568,7 +575,7 @@ export function genModinfo(t) {
   const desc = t.description.trim().replace(/\r/g, "").replace(/[\x00-\x09\x0b-\x1f\x7f]/g, "").replace(/\n/g, " <LINE> ");
   const lines = [`name=${oneLine(t.name)}`, `id=${modId(t)}`, `description=${desc}`, "poster=poster.png",
     `author=${oneLine(t.author)}`, "icon=icon.png", "require=ObnoxMenuThemeFrameworkB42",
-    "loadModAfter=ObnoxMenuThemeFrameworkB42", `versionMin=${oneLine(t.version_min)}`,
+    `versionMin=${oneLine(t.version_min)}`,
     `modversion=${oneLine(t.mod_version)}`];
   return lines.join("\r\n") + "\r\n";
 }

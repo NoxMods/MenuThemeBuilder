@@ -1,10 +1,19 @@
 export const CHANGELOG = [
   {
+    version: "1.0.2",
+    date: "2026-12-04",
+    changes: [
+      "Added a Sequential playback option to offer, preselect or force playing your music tracks in order. Needs Menu Theme Framework 1.0.4.",
+      "Added an option to colour the border of the cards. Needs Menu Theme Framework 1.0.4.",
+      "Generated Themes no longer add a load order setting to mod.info.",
+    ],
+  },
+  {
     version: "1.0.1",
     date: "2026-11-30",
     changes: [
       "Added button text colour, with a second colour for text on the Inverted Hover box.",
-      "Added an outline colour for the selected card.",
+      "Added a colour for the card hover outline.",
       "Added an option to show the Strip bar behind the Carousel.",
       "Added the Raised Button Layout, which moves the Zomboid button list up towards the middle of the screen.",
       "Added Stacked Horizontal Button Offset, to move the Stacked layout's buttons left or right.",

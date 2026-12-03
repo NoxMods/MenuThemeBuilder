@@ -130,6 +130,12 @@ def import_theme(folder):
         if sp:
             t.tracks.append(Track(str(sp), title, length))
     t.repeat_one = bool(re.search(r"musicRepeatOne\s*=\s*true", theme_lua))
+    if re.search(r"musicSequential\s*=\s*true", theme_lua):
+        t.music_sequential = "offer"
+    elif re.search(r"musicSequential\s*=\s*[\"']default[\"']", theme_lua):
+        t.music_sequential = "default"
+    elif re.search(r"musicSequential\s*=\s*[\"']force[\"']", theme_lua):
+        t.music_sequential = "force"
     if block and not t.tracks:
         notes.append("Music was declared but its .ogg files could not be matched.")
 

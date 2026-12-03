@@ -1,5 +1,5 @@
 import {
-  BUTTON_IDS, EMIT_HIDE_LOGO, EMIT_MTF_103, EMIT_TEXT_COLOUR, LAYOUTS, TRANSITIONS, autoPrefix, creditScreenGroups, finalCreditGroups, modId, newClip, newLink, parseCredits, slug,
+  BUTTON_IDS, EMIT_HIDE_LOGO, EMIT_MTF_103, EMIT_MTF_104, EMIT_TEXT_COLOUR, LAYOUTS, TRANSITIONS, autoPrefix, creditScreenGroups, finalCreditGroups, modId, newClip, newLink, parseCredits, slug,
 } from "./model.js";
 import { fontFamilyName, loadFontFace } from "./fontgen.js";
 import { GOOGLE_FONT_NAMES, downloadGoogleFont } from "./googlefonts.js";
@@ -54,7 +54,7 @@ function infoTab(c) {
   });
   const author = textField(t, "Author", T, "author", { help: "Your name. It is also added to the Credits automatically." });
   const desc = textField(t, "Description", T, "description", { area: true, rows: 4 });
-  const version = textField(t, "Version", T, "mod_version", { help: "Raise it when you publish an update (1.0.0, 1.1.0 ...)." });
+  const version = textField(t, "Version", T, "mod_version", { help: "Raise it when you publish an update (1.0.0, 1.0.1 ...)." });
   const poster = imageField(t, "Poster", "256x256. Left empty, it is made from your first background.", T, "poster");
   const icon = imageField(t, "Icon", "Small mod icon. Left empty, it is made from your first background.", T, "icon");
   const prefix = textField(t, "File prefix", T, "prefix", {
@@ -252,6 +252,11 @@ function musicTab(c) {
   });
   dropTarget(body, add);
   const repeat = checkField(t, "Play ONE track per menu visit and repeat it (no playlist)", T, "repeat_one");
+  const sequential = selectField(t, "Sequential playback", T, "music_sequential", [["", "Not offered"], ["offer", "Players can choose it"], ["default", "Selected to start (players can change it)"], ["force", "Always (players cannot change it)"]], { help: "Plays your tracks in the order listed.", after: () => repeatState() });
+  const repeatState = () => {
+    repeat.input.disabled = EMIT_MTF_104 && ["default", "force"].includes(T().music_sequential);
+  };
+  t.syncs.push(repeatState);
   const vol = numberField(t, "Starting volume", T, "music_volume", 0, 100, 5, { suffix: "%", help: "The volume players start with. They can change it in the Theme's settings window." });
   t.syncs.push(render);
   const el = h("div", { class: "tab-body" },
@@ -259,7 +264,7 @@ function musicTab(c) {
     h("div", { class: "track head" }, h("span", { class: "idx" }, "#"), h("span", {}, "Title (shown to the player)"), h("span", {}, "Length"), h("span", {}, "File"), h("span", {}), h("span", {}), h("span", {})),
     body,
     h("div", { class: "btns" }, button("Add .ogg…", () => picker.click()), picker),
-    repeat.el, vol.el);
+    repeat.el, ...(EMIT_MTF_104 ? [sequential.el] : []), vol.el);
   return finish(t, el);
 }
 
@@ -565,7 +570,7 @@ function cardsTab(c) {
     drawSample();
     c.touch();
   });
-  const outlineOn = checkField(t, "Colour the outline of the selected card (white otherwise)", T, "outline_tint_on", () => outlineStates());
+  const outlineOn = checkField(t, "Colour the outline of the hovered card (white otherwise)", T, "outline_tint_on", () => outlineStates());
   const outlineColor = h("input", { type: "color", class: "color" });
   outlineColor.addEventListener("input", () => {
     T().outline_tint = outlineColor.value;
@@ -575,6 +580,16 @@ function cardsTab(c) {
     outlineColor.disabled = !T().outline_tint_on;
   }
   t.syncs.push(() => setValue(outlineColor, T().outline_tint), outlineStates);
+  const borderOn = checkField(t, "Colour the card border (black otherwise)", T, "border_tint_on", () => borderStates());
+  const borderColor = h("input", { type: "color", class: "color" });
+  borderColor.addEventListener("input", () => {
+    T().border_tint = borderColor.value;
+    c.touch();
+  });
+  function borderStates() {
+    borderColor.disabled = !T().border_tint_on;
+  }
+  t.syncs.push(() => setValue(borderColor, T().border_tint), borderStates);
   const sample = h("canvas", { width: 213, height: 120, class: "sample" });
   function drawSample() {
     const ctx = sample.getContext("2d");
@@ -597,7 +612,8 @@ function cardsTab(c) {
     def.el,
     group("Name bar of the cards", caption.el, h("div", { class: "row-inline" }, tintOn.el, color),
       note("This is how a card's name bar will look:"), sample),
-    ...(EMIT_MTF_103 ? [group("Outline of the selected card", h("div", { class: "row-inline" }, outlineOn.el, outlineColor))] : []),
+    ...(EMIT_MTF_104 ? [group("Border of the cards", h("div", { class: "row-inline" }, borderOn.el, borderColor))] : []),
+    ...(EMIT_MTF_103 ? [group("Card Hover Colour", h("div", { class: "row-inline" }, outlineOn.el, outlineColor))] : []),
     details("A different picture for each button (optional)", ...per.map((p) => p.el)));
   return finish(t, el);
 }

@@ -8,6 +8,8 @@ export const EMIT_HIDE_LOGO = true;
 export const EMIT_TEXT_COLOUR = true;
 // Needs Menu Theme Framework 1.0.3 (card outline colour, carouselBar, credits links, logo.stroke, menu.highlightColor). On since the MTF 1.0.3 release.
 export const EMIT_MTF_103 = true;
+// Needs Menu Theme Framework 1.0.4 (cards.look.borderColor). Set true at the MTF 1.0.4 release.
+export const EMIT_MTF_104 = true;
 
 export const BUTTON_IDS = ["LATESTSAVE", "SOLO", "COOP", "MULTIPLAYER", "OPTIONS", "MODS",
   "WORKSHOP", "TUTORIAL", "CREDITS", "EXIT", "LOAD"];
@@ -70,7 +72,7 @@ export function newTheme() {
     logo: "",
     logo_alt: "",
     logo_scale: 100,
-    logo_slide: true,
+    logo_slide: false,
     logo_hidden: false,
     logo_stroke: false,
     logo_stroke_color: "#000000",
@@ -101,12 +103,15 @@ export function newTheme() {
     hover_box_alpha: 100,
     outline_tint_on: false,
     outline_tint: "#ffffff",
+    border_tint_on: false,
+    border_tint: "#000000",
     carousel_bar: false,
     card_default: "",
     cards: {},
     fonts: [],
     tracks: [],
     repeat_one: false,
+    music_sequential: "",
     music_volume: 50,
     video_volume: 50,
     logo_fade_ms: 1000,

@@ -9,7 +9,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QColorDialog, QComb
 
 from ..mediainfo import read_ogg_info, read_bik_info
 from ..fontgen import family_for
-from ..model import (EMIT_HIDE_LOGO, EMIT_MTF_103, EMIT_TEXT_COLOUR, CreditLink, Track, Clip, LAYOUTS, TRANSITIONS, BUTTON_IDS, slug, auto_prefix, parse_credits,
+from ..model import (EMIT_HIDE_LOGO, EMIT_MTF_103, EMIT_MTF_104, EMIT_TEXT_COLOUR, CreditLink, Track, Clip, LAYOUTS, TRANSITIONS, BUTTON_IDS, slug, auto_prefix, parse_credits,
                      final_credit_groups, credit_screen_groups)
 from .fonts_dialog import FontBrowser
 from .preview import HighlightGallery, CaptionSample, natural_size
@@ -97,7 +97,7 @@ class InfoTab(BaseTab):
         form.addRow("Theme name", labeled(self.name, "Shown in the game's Mods list and in the theme's settings window."))
         form.addRow("Author", labeled(self.author, "Your name. It is also added to the Credits automatically."))
         form.addRow("Description", self.desc)
-        form.addRow("Version", labeled(self.version, "Raise it when you publish an update (1.0.0, 1.1.0 ...)."))
+        form.addRow("Version", labeled(self.version, "Raise it when you publish an update (1.0.0, 1.0.1 ...)."))
         lay.addWidget(box)
 
         self.poster = ImagePicker("Poster", "256x256. Left empty, it is made from your first background.", (256, 256), (50, 50))
@@ -375,17 +375,34 @@ class MusicTab(BaseTab):
         lay.addLayout(row)
         self.repeat = QCheckBox("Play ONE track per menu visit and repeat it (no playlist)")
         lay.addWidget(self.repeat)
+        self.sequential = QComboBox()
+        for value, text in (("", "Not offered"), ("offer", "Players can choose it"), ("default", "Selected to start (players can change it)"), ("force", "Always (players cannot change it)")):
+            self.sequential.addItem(text, value)
+        seq_row = QWidget()
+        seq_form = QFormLayout(seq_row)
+        seq_form.setContentsMargins(0, 0, 0, 0)
+        seq_form.addRow("Sequential playback", labeled(self.sequential, "Plays your tracks in the order listed."))
+        lay.addWidget(seq_row)
+        seq_row.setVisible(EMIT_MTF_104)
         vf = QFormLayout()
         self.vol = spin(0, 100, 5, " %")
         vf.addRow("Starting volume", labeled(self.vol, "The volume players start with. They can change it in the theme's settings window."))
         lay.addLayout(vf)
         self.vol.valueChanged.connect(self._vol)
         self.repeat.toggled.connect(self._rep)
+        self.sequential.currentIndexChanged.connect(self._seq)
         self.table.itemChanged.connect(self._item)
 
     def _rep(self, v):
         if self.t is not None and not self._loading:
             self.t.repeat_one = v
+            self.touch()
+
+    def _seq(self, index):
+        v = self.sequential.itemData(index)
+        self.repeat.setEnabled(not (EMIT_MTF_104 and v in ("default", "force")))
+        if self.t is not None and not self._loading:
+            self.t.music_sequential = v
             self.touch()
 
     def _vol(self, v):
@@ -395,6 +412,8 @@ class MusicTab(BaseTab):
 
     def _fill(self):
         self.repeat.setChecked(self.t.repeat_one)
+        self.sequential.setCurrentIndex(max(0, self.sequential.findData(self.t.music_sequential)))
+        self.repeat.setEnabled(not (EMIT_MTF_104 and self.t.music_sequential in ("default", "force")))
         self.vol.setValue(self.t.music_volume)
         self._refresh()
 
@@ -1056,9 +1075,20 @@ class CardsTab(BaseTab):
         cv.addWidget(self.sample, 0, Qt.AlignLeft)
         lay.addWidget(cbox)
 
-        obox = QGroupBox("Outline of the selected card")
+        bbox = QGroupBox("Border of the cards")
+        brow = QHBoxLayout(bbox)
+        self.border_on = QCheckBox("Colour the card border (black otherwise)")
+        self.border_btn = QPushButton()
+        self.border_btn.setFixedWidth(90)
+        brow.addWidget(self.border_on)
+        brow.addWidget(self.border_btn)
+        brow.addStretch(1)
+        bbox.setVisible(EMIT_MTF_104)
+        lay.addWidget(bbox)
+
+        obox = QGroupBox("Card Hover Colour")
         orow = QHBoxLayout(obox)
-        self.outline_on = QCheckBox("Colour the outline (white otherwise)")
+        self.outline_on = QCheckBox("Colour the outline of the hovered card (white otherwise)")
         self.outline_btn = QPushButton()
         self.outline_btn.setFixedWidth(90)
         orow.addWidget(self.outline_on)
@@ -1085,6 +1115,23 @@ class CardsTab(BaseTab):
         self.tint_btn.clicked.connect(self._pick_color)
         self.outline_on.toggled.connect(lambda v: self._set("outline_tint_on", v))
         self.outline_btn.clicked.connect(self._pick_outline)
+        self.border_on.toggled.connect(lambda v: self._set("border_tint_on", v))
+        self.border_btn.clicked.connect(self._pick_border)
+
+    def _paint_border(self):
+        t = self.t
+        self.border_on.setChecked(t.border_tint_on)
+        self.border_btn.setEnabled(t.border_tint_on)
+        self.border_btn.setText(t.border_tint)
+        fg = "#000" if QColor(t.border_tint).lightness() > 140 else "#fff"
+        self.border_btn.setStyleSheet(f"background:{t.border_tint}; color:{fg}; border:1px solid #888;")
+
+    def _pick_border(self):
+        c = QColorDialog.getColor(QColor(self.t.border_tint), self, "Card border colour")
+        if c.isValid():
+            self.t.border_tint = c.name()
+            self._paint_border()
+            self.touch()
 
     def _paint_outline(self):
         t = self.t
@@ -1095,7 +1142,7 @@ class CardsTab(BaseTab):
         self.outline_btn.setStyleSheet(f"background:{t.outline_tint}; color:{fg}; border:1px solid #888;")
 
     def _pick_outline(self):
-        c = QColorDialog.getColor(QColor(self.t.outline_tint), self, "Outline colour")
+        c = QColorDialog.getColor(QColor(self.t.outline_tint), self, "Card Hover Colour")
         if c.isValid():
             self.t.outline_tint = c.name()
             self._paint_outline()
@@ -1108,6 +1155,7 @@ class CardsTab(BaseTab):
         self.sample.update()
         self._paint_btn()
         self._paint_outline()
+        self._paint_border()
         self.touch()
 
     def _card(self, bid, path):

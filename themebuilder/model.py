@@ -13,6 +13,8 @@ EMIT_HIDE_LOGO = True
 EMIT_TEXT_COLOUR = True
 # Needs Menu Theme Framework 1.0.3 (card outline colour, carouselBar, credits links). On since the MTF 1.0.3 release.
 EMIT_MTF_103 = True
+# Needs Menu Theme Framework 1.0.4 (cards.look.borderColor). On since the MTF 1.0.4 release.
+EMIT_MTF_104 = True
 BUTTON_IDS = ["LATESTSAVE", "SOLO", "COOP", "MULTIPLAYER", "OPTIONS", "MODS",
               "WORKSHOP", "TUTORIAL", "CREDITS", "EXIT", "LOAD"]
 # id -> (display name, translation suffix)
@@ -93,7 +95,7 @@ class Theme:
     logo: str = ""
     logo_alt: str = ""
     logo_scale: int = 100             # % of the logo image's own size
-    logo_slide: bool = True           # logo slides down a little while it fades in
+    logo_slide: bool = False          # logo slides down a little while it fades in (off: a plain fade)
     logo_hidden: bool = False         # the Theme's default: no main menu logo (the player can still turn it on)
     logo_stroke: bool = False         # a stroke around the logo
     logo_stroke_color: str = "#000000"
@@ -125,6 +127,8 @@ class Theme:
     hover_box_alpha: int = 100        # % opacity
     outline_tint_on: bool = False     # colour of the selected card's outline
     outline_tint: str = "#ffffff"
+    border_tint_on: bool = False      # colour of the card's own border
+    border_tint: str = "#000000"
     carousel_bar: bool = False        # the strip's bar behind the Carousel
     card_default: str = ""
     cards: dict = field(default_factory=dict)
@@ -133,6 +137,7 @@ class Theme:
     # audio
     tracks: list = field(default_factory=list)
     repeat_one: bool = False
+    music_sequential: str = ""         # "" not offered, "offer", "default" or "force"
     music_volume: int = 50
     video_volume: int = 50
     logo_fade_ms: int = 1000
