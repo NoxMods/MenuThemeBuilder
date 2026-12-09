@@ -52,7 +52,9 @@ export function newTheme() {
     theme_id: "MyMenuTheme",
     prefix: "MMT",
     auto_ids: true,
+    id_scheme: 1,
     author: "",
+    author_tag: "",
     description: "A main menu Theme for Menu Theme Framework.",
     mod_version: "1.0.0",
     version_min: "42.19.0",
@@ -128,7 +130,7 @@ export function newTheme() {
 }
 
 export function modId(t) {
-  return t.theme_id + "B42";
+  return t.theme_id + (t.id_scheme === 2 ? "_42" : "B42");
 }
 
 export function slug(text, dflt = "Theme") {
@@ -144,6 +146,50 @@ export function autoPrefix(name) {
   if (p.length < 3) p = (slug(name).slice(0, 3) || "THM").toUpperCase();
   if (/[0-9]/.test(p[0])) p = "T" + p;
   return p;
+}
+
+export const AUTHOR_PART_MAX = 12;
+export const NAME_PART_MAX = 24;
+export const AUTHOR_ID_RE = /^[a-z][a-z0-9]{0,11}_[a-z0-9]{1,24}$/;
+export const AUTHOR_PREFIX_RE = /^(?=.{2,37}$)[a-z][a-z0-9]*(_[a-z0-9]+)*$/;
+
+export function idPart(text, limit) {
+  return text.normalize("NFKD").toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, limit);
+}
+
+export function authorPart(t) {
+  let a = idPart(t.author_tag.trim() || t.author, AUTHOR_PART_MAX);
+  if (/^[0-9]/.test(a)) a = ("a" + a).slice(0, AUTHOR_PART_MAX);
+  return a;
+}
+
+export function authorCutNote(t) {
+  if (t.id_scheme !== 2) return "";
+  const source = t.author_tag.trim() || t.author;
+  if (idPart(source, 1000).length <= AUTHOR_PART_MAX) return "";
+  const what = t.author_tag.trim() ? "Your tag is" : "Your Author name is";
+  return `${what} longer than ${AUTHOR_PART_MAX} letters, so the Theme ID uses "${authorPart(t)}". Type a shorter tag here to choose your own.`;
+}
+
+export function fileName(t, name) {
+  return t.id_scheme === 2 ? name.toLowerCase() : name;
+}
+
+export function applyAutoIds(t) {
+  if (!t.auto_ids) return;
+  if (t.id_scheme === 2) {
+    const author = authorPart(t);
+    const name = idPart(t.name, NAME_PART_MAX);
+    t.theme_id = author && name ? `${author}_${name}` : "";
+    t.prefix = t.theme_id;
+  } else {
+    t.theme_id = slug(t.name);
+    t.prefix = autoPrefix(t.name);
+  }
+}
+
+export function newProject() {
+  return { ...newTheme(), id_scheme: 2, theme_id: "", prefix: "" };
 }
 
 export function sanitizeStem(text) {
@@ -297,6 +343,8 @@ export function loadProject(data) {
   t.clips = clips;
   t.fonts = fonts;
   t.credit_links = links;
+  t.id_scheme = t.id_scheme === 2 ? 2 : 1;
+  t.auto_ids = false;
   t.backgrounds = t.backgrounds.filter((p) => typeof p === "string");
   t.layouts = t.layouts.filter((i) => Object.prototype.hasOwnProperty.call(LAYOUTS, i));
   const cards = {};

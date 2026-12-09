@@ -421,7 +421,7 @@ class PreviewPanel(QWidget):
         self.info.setStyleSheet("color:#c3c8cf;")
         lay.addWidget(self.info)
         lay.addWidget(note("Approximate preview. The real positions, sizes and animations are drawn by Menu Theme "
-                           "Framework in-game."))
+                           "Framework in-game. Videos are not played here: the preview shows your background images, or the first clip's still image if there are none."))
         self.timer = QTimer(self)
         self.timer.timeout.connect(lambda: self._step(1))
         self.timer.start(3500)

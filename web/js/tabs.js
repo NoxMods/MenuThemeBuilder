@@ -1,5 +1,5 @@
 import {
-  BUTTON_IDS, EMIT_HIDE_LOGO, EMIT_MTF_103, EMIT_MTF_104, EMIT_TEXT_COLOUR, LAYOUTS, TRANSITIONS, autoPrefix, creditScreenGroups, finalCreditGroups, modId, newClip, newLink, parseCredits, slug,
+  BUTTON_IDS, EMIT_HIDE_LOGO, EMIT_MTF_103, EMIT_MTF_104, EMIT_TEXT_COLOUR, LAYOUTS, TRANSITIONS, applyAutoIds, authorCutNote, creditScreenGroups, finalCreditGroups, modId, newClip, newLink, parseCredits,
 } from "./model.js";
 import { fontFamilyName, loadFontFace } from "./fontgen.js";
 import { GOOGLE_FONT_NAMES, downloadGoogleFont } from "./googlefonts.js";
@@ -44,27 +44,38 @@ function infoTab(c) {
   t.syncs.push(idSync);
   const name = textField(t, "Theme name", T, "name", {
     help: "Shown in the game's Mods list and in the Theme's settings window.",
-    after: () => {
-      if (T().auto_ids) {
-        T().theme_id = slug(T().name);
-        T().prefix = autoPrefix(T().name);
-        t.syncs.forEach((f) => f());
-      }
-    },
+    after: () => syncIds(),
   });
-  const author = textField(t, "Author", T, "author", { help: "Your name. It is also added to the Credits automatically." });
+  const syncIds = () => {
+    if (!T().auto_ids) return;
+    applyAutoIds(T());
+    t.syncs.forEach((f) => f());
+  };
+  const authorNote = h("p", { class: "note", hidden: true });
+  const showAuthorNote = () => {
+    const text = authorCutNote(T());
+    authorNote.textContent = text;
+    authorNote.hidden = !text;
+  };
+  t.syncs.push(showAuthorNote);
+  const syncAuthor = () => {
+    if (T().id_scheme === 2) syncIds();
+    showAuthorNote();
+  };
+  const author = textField(t, "Author", T, "author", { help: "Your name. It is added to the Credits and, for new Themes, to the Theme ID.", after: syncAuthor });
+  const authorTag = textField(t, "Author tag", T, "author_tag", { help: "Optional. Used in the Theme ID instead of the Author, for example when the Author has no letters A-Z. At most 12 letters and digits are used; a longer Author or tag is shortened.", after: syncAuthor });
   const desc = textField(t, "Description", T, "description", { area: true, rows: 4 });
   const version = textField(t, "Version", T, "mod_version", { help: "Raise it when you publish an update (1.0.0, 1.0.1 ...)." });
   const poster = imageField(t, "Poster", "256x256. Left empty, it is made from your first background.", T, "poster");
   const icon = imageField(t, "Icon", "Small mod icon. Left empty, it is made from your first background.", T, "icon");
   const prefix = textField(t, "File prefix", T, "prefix", {
-    help: "A short tag put in front of every file and sound this Theme creates (for example MMT_Background_1.png), so two Themes never overwrite each other's files. 2-10 letters/digits. It is made from the Theme name for you; change it only if you want a specific one.",
+    help: "Put in front of every file and sound this Theme creates, so two Themes never overwrite each other's files. New Themes use author_themename. Older projects keep the prefix they were built with.",
     after: () => {
       T().auto_ids = false;
     },
   });
   const themeId = textField(t, "Theme ID", T, "theme_id", {
-    help: "The internal name and the folder name inside your Workshop folder. Letters and digits only. Compiled automatically from the Theme name.",
+    help: "The internal name and the folder name inside your Workshop folder. New Themes use author_themename in lowercase. It stays the same after the first build unless you edit it.",
     after: () => {
       T().auto_ids = false;
       idSync();
@@ -72,10 +83,10 @@ function infoTab(c) {
   });
   const vmin = textField(t, "Minimum game version", T, "version_min", { help: "Lowest Build 42 version the Theme works on." });
   const el = h("div", { class: "tab-body" },
-    group("About your Theme", name.el, author.el, desc.el, version.el),
+    group("About your Theme", name.el, author.el, ...(T().id_scheme === 2 ? [authorTag.el, authorNote] : []), desc.el, version.el),
     details("Poster and icon (optional - made for you if left empty)", poster.el, icon.el),
     details("Advanced - you normally don't need to touch this", prefix.el, themeId.el,
-      row("Mod ID", modIdText, 'Theme ID + "B42". This is the id the game uses for the mod.'), vmin.el));
+      row("Mod ID", modIdText, 'The Theme ID with the game build added. This is the id the game uses for the mod.'), vmin.el));
   return finish(t, el);
 }
 

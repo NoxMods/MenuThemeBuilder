@@ -1,4 +1,4 @@
-import { PATH_FIELDS, loadProject, mapPaths, newTheme } from "./model.js";
+import { PATH_FIELDS, loadProject, mapPaths, newProject as blankProject } from "./model.js";
 import { buildMod, validate } from "./generator.js";
 import { materialize } from "./assemble.js";
 import { buildZip, readZip } from "./zip.js";
@@ -11,7 +11,7 @@ import { button, h } from "./ui.js";
 import { basename } from "./util.js";
 import { CHANGELOG } from "./changelog.js";
 
-const state = { theme: newTheme(), store: new AssetStore(), dirty: false, active: "info", result: null, busy: false };
+const state = { theme: blankProject(), store: new AssetStore(), dirty: false, active: "info", result: null, busy: false };
 
 const c = {
   theme: () => state.theme,
@@ -125,7 +125,7 @@ function resetTo(theme, store) {
 
 function newProject() {
   if (state.dirty && !confirm("Discard the current Theme and start a new one?")) return;
-  resetTo(newTheme(), new AssetStore());
+  resetTo(blankProject(), new AssetStore());
 }
 
 function setBusy(busy, text) {
@@ -175,6 +175,7 @@ async function build() {
     });
     const name = `${root}.zip`;
     const url = download(zip, name);
+    t.auto_ids = false;
     state.result = { url, name, size: zip.size, root };
     state.dirty = false;
     showResult();
@@ -279,6 +280,7 @@ function init() {
       h("li", {}, "To change a Theme later, use Open built zip and choose the zip again.")),
     h("p", {}, "The full guide is in the Menu Theme Framework documentation. Open Documentation, then choose Menu Theme Builder."),
     h("p", {}, h("a", { href: "https://obnox.dev/docs", target: "_blank", rel: "noopener" }, "Open Documentation")),
+    h("p", {}, "Found a problem, or have an idea? ", h("a", { href: "https://obnox.dev/#bug-reports", target: "_blank", rel: "noopener" }, "Send a Bug Report or Feedback"), "."),
     h("form", { method: "dialog" }, h("button", { class: "btn" }, "Close")),
   );
   $("help-btn").addEventListener("click", () => help.showModal());
