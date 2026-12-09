@@ -12,7 +12,7 @@ from PySide6.QtWidgets import (QDialog, QFileDialog, QHBoxLayout, QLabel, QListW
 from .. import APP_NAME, APP_VERSION
 from ..generator import build, validate, BuildError
 from ..importer import import_theme
-from ..model import Theme, PROJECT_FILE, load_project
+from ..model import PROJECT_FILE, load_project, new_project
 from .preview import PreviewPanel
 from .tabs import (InfoTab, BackgroundsTab, MusicTab, VideoTab, LayoutTab, CardsTab, FontTab, CreditsTab)
 
@@ -76,7 +76,7 @@ class MainWindow(QMainWindow):
         super().__init__()
         self.settings = QSettings()
         self.workshop = Path(self.settings.value("workshop", str(default_workshop())))
-        self.theme = Theme()
+        self.theme = new_project()
         self.origin_root = None
         self.dirty = False
 
@@ -116,7 +116,7 @@ class MainWindow(QMainWindow):
         tb.addAction(a)
         self.path_label = QLabel()
         self.statusBar().addPermanentWidget(self.path_label)
-        self.set_theme(Theme(), None)
+        self.set_theme(new_project(), None)
         self._update_status()
 
     # ---- state
@@ -154,7 +154,7 @@ class MainWindow(QMainWindow):
     # ---- actions
     def on_new(self):
         if self._confirm_discard():
-            self.set_theme(Theme(), None)
+            self.set_theme(new_project(), None)
 
     def on_open(self):
         if not self._confirm_discard():

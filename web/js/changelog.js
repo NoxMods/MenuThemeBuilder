@@ -1,5 +1,18 @@
 export const CHANGELOG = [
   {
+    version: "1.0.3",
+    date: "2026-12-09",
+    changes: [
+      "New Themes now get lowercase IDs in the form author_themename, and the Mod ID ends in _42. Their folders and files are lowercase too, so they work on Linux and Steam Deck. Themes you built before keep their IDs and names.",
+      "Added an Author tag field. The Theme ID uses the first 12 letters and digits of your Author name, and a note tells you when it was shortened.",
+      "A new Theme must have an Author, and the default Theme name is no longer accepted, so two Themes cannot share an ID.",
+      "New Themes name their fonts, music and licence files by type (font_1, music_1), which keeps file paths short enough for Windows.",
+      "Fixed the desktop tool deleting workshop.txt when it rebuilt a Theme.",
+      "The preview now says it does not play Videos.",
+      "Added a link to report a bug or send feedback to the web Builder's Help.",
+    ],
+  },
+  {
     version: "1.0.2",
     date: "2026-12-04",
     changes: [

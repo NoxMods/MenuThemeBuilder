@@ -1,6 +1,7 @@
 import copy
 import json
 import re
+import unicodedata
 from dataclasses import dataclass, field, asdict
 from pathlib import Path
 
@@ -73,7 +74,9 @@ class Theme:
     theme_id: str = "MyMenuTheme"
     prefix: str = "MMT"
     auto_ids: bool = True
+    id_scheme: int = 1
     author: str = ""
+    author_tag: str = ""
     description: str = "A main menu Theme for Menu Theme Framework."
     mod_version: str = "1.0.0"
     version_min: str = "42.19.0"
@@ -155,7 +158,7 @@ class Theme:
 
     @property
     def mod_id(self):
-        return self.theme_id + "B42"
+        return self.theme_id + ("_42" if self.id_scheme == 2 else "B42")
 
     # the first font, for the single-font editor of the desktop tool (a project may carry several)
     @property
@@ -216,6 +219,55 @@ def auto_prefix(name):
     if p[0].isdigit():
         p = "T" + p
     return p
+
+
+AUTHOR_PART_MAX = 12
+NAME_PART_MAX = 24
+AUTHOR_ID_RE = r"[a-z][a-z0-9]{0,11}_[a-z0-9]{1,24}"
+AUTHOR_PREFIX_RE = r"(?=.{2,37}$)[a-z][a-z0-9]*(_[a-z0-9]+)*"
+
+
+def id_part(text, limit):
+    return re.sub(r"[^a-z0-9]", "", unicodedata.normalize("NFKD", text).lower())[:limit]
+
+
+def author_part(t):
+    a = id_part(t.author_tag.strip() or t.author, AUTHOR_PART_MAX)
+    if a and a[0].isdigit():
+        a = ("a" + a)[:AUTHOR_PART_MAX]
+    return a
+
+
+def author_cut_note(t):
+    if t.id_scheme != 2:
+        return ""
+    source = t.author_tag.strip() or t.author
+    full = id_part(source, 1000)
+    if len(full) <= AUTHOR_PART_MAX:
+        return ""
+    what = "Your tag is" if t.author_tag.strip() else "Your Author name is"
+    return (f'{what} longer than {AUTHOR_PART_MAX} letters, so the Theme ID uses "{author_part(t)}". '
+            "Type a shorter tag here to choose your own.")
+
+
+def file_name(t, name):
+    return name.lower() if t.id_scheme == 2 else name
+
+
+def apply_auto_ids(t):
+    if not t.auto_ids:
+        return
+    if t.id_scheme == 2:
+        author, name = author_part(t), id_part(t.name, NAME_PART_MAX)
+        t.theme_id = f"{author}_{name}" if author and name else ""
+        t.prefix = t.theme_id
+    else:
+        t.theme_id = slug(t.name)
+        t.prefix = auto_prefix(t.name)
+
+
+def new_project():
+    return Theme(id_scheme=2, theme_id="", prefix="")
 
 
 def sanitize_stem(text):
@@ -394,6 +446,8 @@ def load_project(root: Path):
                       scale=_coerce(data.get("font_scale"), 100), license=_coerce(data.get("font_license"), ""))]
     t = _build(Theme, data)
     t.tracks, t.clips, t.fonts, t.credit_links = tracks, clips, fonts, links
+    t.id_scheme = 2 if t.id_scheme == 2 else 1
+    t.auto_ids = False
     t.backgrounds = [p for p in t.backgrounds if isinstance(p, str)]
     t.layouts = [i for i in t.layouts if i in LAYOUTS]
     t.cards = {k: v for k, v in t.cards.items() if k in BUTTON_IDS and isinstance(v, str)}

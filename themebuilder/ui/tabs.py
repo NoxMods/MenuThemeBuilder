@@ -9,7 +9,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QColorDialog, QComb
 
 from ..mediainfo import read_ogg_info, read_bik_info
 from ..fontgen import family_for
-from ..model import (EMIT_HIDE_LOGO, EMIT_MTF_103, EMIT_MTF_104, EMIT_TEXT_COLOUR, CreditLink, Track, Clip, LAYOUTS, TRANSITIONS, BUTTON_IDS, slug, auto_prefix, parse_credits,
+from ..model import (EMIT_HIDE_LOGO, EMIT_MTF_103, EMIT_MTF_104, EMIT_TEXT_COLOUR, CreditLink, Track, Clip, LAYOUTS, TRANSITIONS, BUTTON_IDS, apply_auto_ids, author_cut_note, parse_credits,
                      final_credit_groups, credit_screen_groups)
 from .fonts_dialog import FontBrowser
 from .preview import HighlightGallery, CaptionSample, natural_size
@@ -91,11 +91,16 @@ class InfoTab(BaseTab):
         form.setVerticalSpacing(8)
         self.name = QLineEdit()
         self.author = QLineEdit()
+        self.author_tag = QLineEdit()
         self.desc = QPlainTextEdit()
         self.desc.setFixedHeight(80)
         self.version = QLineEdit()
         form.addRow("Theme name", labeled(self.name, "Shown in the game's Mods list and in the theme's settings window."))
         form.addRow("Author", labeled(self.author, "Your name. It is also added to the Credits automatically."))
+        form.addRow("Author tag", labeled(self.author_tag, "Optional. Used in the Theme ID instead of the Author, for example when the Author has no letters A-Z. At most 12 letters and digits are used; a longer Author or tag is shortened."))
+        self.author_note = note("")
+        self.author_note.setVisible(False)
+        form.addRow("", self.author_note)
         form.addRow("Description", self.desc)
         form.addRow("Version", labeled(self.version, "Raise it when you publish an update (1.0.0, 1.0.1 ...)."))
         lay.addWidget(box)
@@ -115,13 +120,12 @@ class InfoTab(BaseTab):
         self.mod_id = QLabel()
         self.vmin = QLineEdit()
         af.addRow("File prefix", labeled(self.prefix,
-                  "A short tag put in front of every file and sound this theme creates (for example MMT_Background_1.png), "
-                  "so two themes never overwrite each other's files. 2-10 letters/digits. It is made from the theme name "
-                  "for you; change it only if you want a specific one."))
+                  "Put in front of every file and sound this theme creates, so two themes never overwrite each other's "
+                  "files. New themes use author_themename. Older projects keep the prefix they were built with."))
         af.addRow("Theme ID", labeled(self.theme_id,
-                  "The internal name and the folder name inside your Workshop folder. Letters and digits only. "
-                  "Also made from the theme name."))
-        af.addRow("Mod ID", labeled(self.mod_id, "Theme ID + \"B42\". This is the id the game uses for the mod."))
+                  "The internal name and the folder name inside your Workshop folder. New themes use author_themename "
+                  "in lowercase. It stays the same after the first build unless you edit it."))
+        af.addRow("Mod ID", labeled(self.mod_id, "The Theme ID with the game build added. This is the id the game uses for the mod."))
         af.addRow("Minimum game version", labeled(self.vmin, "Lowest Build 42 version the theme works on."))
         adv.add(af)
         lay.addWidget(adv)
@@ -133,7 +137,8 @@ class InfoTab(BaseTab):
         self.name.textEdited.connect(self._name)
         self.theme_id.textEdited.connect(self._id)
         self.prefix.textEdited.connect(self._prefix)
-        self.author.textEdited.connect(lambda s: self._set("author", s))
+        self.author.textEdited.connect(lambda s: self._author("author", s))
+        self.author_tag.textEdited.connect(lambda s: self._author("author_tag", s))
         self.version.textEdited.connect(lambda s: self._set("mod_version", s))
         self.vmin.textEdited.connect(lambda s: self._set("version_min", s))
         self.desc.textChanged.connect(lambda: self._set("description", self.desc.toPlainText()))
@@ -148,13 +153,29 @@ class InfoTab(BaseTab):
 
     def _name(self, s):
         self.t.name = s
+        self._sync_ids()
+        self.touch()
+
+    def _author(self, attr, s):
+        if self.t is None or self._loading:
+            return
+        setattr(self.t, attr, s)
+        if self.t.id_scheme == 2:
+            self._sync_ids()
+        self._show_author_note()
+        self.touch()
+
+    def _show_author_note(self):
+        text = author_cut_note(self.t)
+        self.author_note.setText(text)
+        self.author_note.setVisible(bool(text))
+
+    def _sync_ids(self):
         if self.t.auto_ids:
-            self.t.theme_id = slug(s)
-            self.t.prefix = auto_prefix(s)
+            apply_auto_ids(self.t)
             self.theme_id.setText(self.t.theme_id)
             self.prefix.setText(self.t.prefix)
             self.mod_id.setText(self.t.mod_id)
-        self.touch()
 
     def _id(self, s):
         self.t.auto_ids = False
@@ -170,10 +191,13 @@ class InfoTab(BaseTab):
     def _fill(self):
         t = self.t
         self.name.setText(t.name)
+        self.author_tag.setText(t.author_tag)
+        self.author_tag.setEnabled(t.id_scheme == 2)
         self.theme_id.setText(t.theme_id)
         self.prefix.setText(t.prefix)
         self.mod_id.setText(t.mod_id)
         self.author.setText(t.author)
+        self._show_author_note()
         self.version.setText(t.mod_version)
         self.vmin.setText(t.version_min)
         self.desc.setPlainText(t.description)

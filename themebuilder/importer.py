@@ -2,7 +2,7 @@
 import re
 from pathlib import Path
 
-from .model import Theme, Track, Clip, BUTTON_IDS, LAYOUTS, auto_prefix, slug
+from .model import Theme, Track, Clip, BUTTON_IDS, LAYOUTS, AUTHOR_ID_RE, NAME_PART_MAX, auto_prefix, slug
 from .mediainfo import read_ogg_info
 
 
@@ -81,7 +81,7 @@ def import_theme(folder):
         txt = _read(f, True)
         if "registerTheme" in txt:
             theme_lua += txt
-    for f in sorted((lua_dir / "shared").glob("*Config*.lua")) if (lua_dir / "shared").is_dir() else []:
+    for f in sorted(p for p in (lua_dir / "shared").glob("*.lua") if "config" in p.name.lower()) if (lua_dir / "shared").is_dir() else []:
         config_lua += _read(f, True)
     both = config_lua + "\n" + theme_lua
     if not theme_lua:
@@ -90,14 +90,20 @@ def import_theme(folder):
     m = re.search(r'assetPrefix\s*=\s*"(\w+)"', theme_lua)
     prefix = m.group(1) if m else ""
     if not prefix:
-        for f in (base / "media" / "ui").rglob("*_Menu_Logo*.png"):
-            prefix = f.name.split("_")[0]
+        for f in (p for p in (base / "media" / "ui").rglob("*.png") if "_menu_logo" in p.name.lower()):
+            prefix = re.sub(r"_menu_logo.*$", "", f.stem, flags=re.I)
             break
     t.prefix = prefix or auto_prefix(t.name)
     m = re.search(r'registerTheme\(\{.*?\bid\s*=\s*"(\w+)"', theme_lua, re.S)
     orig_id = m.group(1) if m else slug(t.name)
     # keep the original untouched: the imported copy gets its own id / folder
-    t.theme_id = orig_id + "Edited"
+    author_id = re.fullmatch(AUTHOR_ID_RE, orig_id)
+    if author_id:
+        author, name = orig_id.split("_")
+        t.id_scheme = 2
+        t.theme_id = f"{author}_{name[:NAME_PART_MAX - 6]}edited"
+    else:
+        t.theme_id = orig_id + "Edited"
     t.name = t.name + " (Edited)"
     t.auto_ids = False
 
@@ -188,8 +194,9 @@ def import_theme(folder):
 
     def first(*names):
         for n in names:
-            for f in ui.rglob(n):
-                return str(f)
+            for f in sorted(ui.rglob("*")):
+                if f.name.lower() == n.lower():
+                    return str(f)
         return ""
     t.logo = first(f"{P}_Menu_Logo.png")
     t.logo_alt = first(f"{P}_Menu_Logo_Alt.png")
@@ -213,4 +220,6 @@ def import_theme(folder):
     t.credits_text = f"# Theme:\n{t.author}\n" if t.author else "# Theme:\n"
     notes.append("Imported best-effort: custom Lua code (painters, intro sequences, fonts, hooks) is NOT carried over. "
                  "Saving writes a new mod with its own id; the original is left untouched.")
+    if t.id_scheme == 2:
+        t.prefix = t.theme_id
     return t, notes
