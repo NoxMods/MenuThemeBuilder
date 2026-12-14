@@ -7,7 +7,7 @@ from PySide6.QtGui import (QColor, QFont, QFontMetricsF, QImageReader, QLinearGr
 from PySide6.QtWidgets import QCheckBox, QComboBox, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
 from ..fontgen import family_for
-from ..model import EMIT_MTF_103, EMIT_MTF_104, EMIT_TEXT_COLOUR, LAYOUTS
+from ..model import EMIT_MTF_103, EMIT_MTF_104, EMIT_TEXT_COLOUR, LAYOUTS, logo_anchor, logo_anchor_offset
 from .widgets import note, draw_centered_ink
 
 LABELS = ["CONTINUE", "SOLO", "MULTIPLAYER", "MODS", "OPTIONS"]
@@ -130,9 +130,10 @@ def draw_list_highlight(p, box, t, mode):
         light = (colour.redF() + colour.greenF() + colour.blueF()) * alpha >= 1.5
         colour.setAlphaF(alpha)
         p.fillRect(box, colour)
-        if not light:    # MTF inverts the text only on a box that is light and solid enough
-            return text_colour(t)
-        return QColor(t.text_inverted if EMIT_TEXT_COLOUR and t.text_inverted_on else "black")
+        # MTF changes the text on a light, solid box, and on any box when the theme sets its hover text colour
+        if EMIT_TEXT_COLOUR and t.list_highlight == "white" and t.text_inverted_on:
+            return QColor(t.text_inverted)
+        return QColor("black") if light else text_colour(t)
     if mode == "caption":
         art = load_pm(t.caption, 1024)
         if art is not None:
@@ -240,7 +241,7 @@ class Canvas(QWidget):
         if logo is not None and nw > 0 and nh > 0:
             hh = nh * max(1, t.logo_scale) / 100.0
             ww = hh * nw / nh
-            x, y = (t.logo_x, t.logo_y) if t.logo_place == "custom" else (50, 50)
+            x, y = (t.logo_x - logo_anchor_offset(logo_anchor(t), ww), t.logo_y) if t.logo_place == "custom" else (50, 50)
             if self.layout_id == "left":
                 x, y = 1920 - 50 - ww, 50
             lrect = QRectF(r.x() + x * s, r.y() + y * s, ww * s, hh * s)

@@ -1,5 +1,13 @@
 export const CHANGELOG = [
   {
+    version: "1.0.4",
+    date: "2026-12-14",
+    changes: [
+      "Logo position now has an Anchor: Left edge, Centre or Right edge. When you change the logo Size, it grows away from that point, so a centred logo stays centred. Themes you built before keep their current position.",
+      "Centre horizontally and Centre on screen now set the anchor to Centre.",
+    ],
+  },
+  {
     version: "1.0.3",
     date: "2026-12-09",
     changes: [

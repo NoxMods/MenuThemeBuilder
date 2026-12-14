@@ -10,7 +10,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QColorDialog, QComb
 from ..mediainfo import read_ogg_info, read_bik_info
 from ..fontgen import family_for
 from ..model import (EMIT_HIDE_LOGO, EMIT_MTF_103, EMIT_MTF_104, EMIT_TEXT_COLOUR, CreditLink, Track, Clip, LAYOUTS, TRANSITIONS, BUTTON_IDS, apply_auto_ids, author_cut_note, parse_credits,
-                     final_credit_groups, credit_screen_groups)
+                     final_credit_groups, credit_screen_groups, logo_anchor, set_logo_anchor)
 from .fonts_dialog import FontBrowser
 from .preview import HighlightGallery, CaptionSample, natural_size
 from .widgets import (ImagePicker, FilePicker, IMG_FILTER, make_thumb, note, labeled, CollapsibleSection, InkLabel)
@@ -743,6 +743,10 @@ class LayoutTab(BaseTab):
         self.place = QComboBox()
         self.place.addItem("Vanilla position (top left)", "default")
         self.place.addItem("Choose the position", "custom")
+        self.anchor = QComboBox()
+        self.anchor.addItem("Left edge", "left")
+        self.anchor.addItem("Centre", "centre")
+        self.anchor.addItem("Right edge", "right")
         self.lx = spin(-2000, 4000, 5, " px")
         self.ly = spin(-2000, 4000, 5, " px")
         xy = QHBoxLayout()
@@ -756,6 +760,7 @@ class LayoutTab(BaseTab):
         xy.setContentsMargins(0, 0, 0, 0)
         lf.addRow("Size", labeled(self.scale, "100% = the picture's own size. Needs a logo picture. The preview on the right shows it."))
         lf.addRow("Position", self.place)
+        lf.addRow("Anchor", labeled(self.anchor, "X is the logo's left edge, centre or right edge. When you change Size, the logo grows away from that point."))
         lf.addRow("", self.xy_row)
         cen = QHBoxLayout()
         self.center_x = QPushButton("Centre horizontally")
@@ -850,7 +855,7 @@ class LayoutTab(BaseTab):
         bbox = QGroupBox("Hover box")
         bv = QVBoxLayout(bbox)
         bv.addWidget(note("The box behind the button under the mouse: Inverted Hover in the Zomboid list, and always on the "
-                          "Strip and Carousel. On a dark or faint box the text keeps its colour."))
+                          "Strip and Carousel. On a dark or faint box the text keeps its colour, unless you set a hover text colour above."))
         self.box_on = QCheckBox("Colour the hover box (white otherwise)")
         self.box_btn = QPushButton()
         brow = QHBoxLayout()
@@ -885,6 +890,7 @@ class LayoutTab(BaseTab):
         self.logo.changed.connect(lambda _: self._sync())
         self.scale.valueChanged.connect(lambda v: self._set("logo_scale", v))
         self.place.currentIndexChanged.connect(self._place)
+        self.anchor.currentIndexChanged.connect(self._anchor)
         self.lx.valueChanged.connect(lambda v: self._set("logo_x", v))
         self.ly.valueChanged.connect(lambda v: self._set("logo_y", v))
         self.logo_fade.valueChanged.connect(lambda v: (self._set("logo_fade_ms", v), self._sync()))
@@ -960,12 +966,22 @@ class LayoutTab(BaseTab):
         t = self.t
         self.scale.setEnabled(bool(t and t.logo))
         self.xy_row.setEnabled(self.place.currentData() == "custom")
+        self.anchor.setEnabled(self.place.currentData() == "custom")
         self.center_row.setEnabled(bool(t and t.logo))
         self.logo_slide.setEnabled(self.logo_fade.value() > 0)
 
     def _place(self):
         self._set("logo_place", self.place.currentData())
         self._sync()
+
+    def _anchor(self):
+        t = self.t
+        if t is None or self._loading:
+            return
+        nw, _ = natural_size(t.logo) if t.logo else (0, 0)
+        set_logo_anchor(t, self.anchor.currentData(), nw * t.logo_scale / 100.0)
+        self.lx.setValue(t.logo_x)
+        self.touch()
 
     def _highlight(self, mode):
         if self.t is None:
@@ -980,9 +996,10 @@ class LayoutTab(BaseTab):
         if not nw or not nh:
             QMessageBox.information(self, "Centre logo", "Choose a logo picture first.")
             return
-        ww, hh = nw * t.logo_scale / 100.0, nh * t.logo_scale / 100.0
+        hh = nh * t.logo_scale / 100.0
         t.logo_place = "custom"
-        t.logo_x = int(round((1920 - ww) / 2))
+        t.logo_anchor = "centre"
+        t.logo_x = 960
         if both:
             t.logo_y = int(round((1080 - hh) / 2))
         self.load(t)
@@ -1009,6 +1026,7 @@ class LayoutTab(BaseTab):
         self.logo_alt.set_path(t.logo_alt)
         self.scale.setValue(t.logo_scale)
         self.place.setCurrentIndex(max(0, self.place.findData(t.logo_place)))
+        self.anchor.setCurrentIndex(max(0, self.anchor.findData(logo_anchor(t))))
         self.lx.setValue(t.logo_x)
         self.ly.setValue(t.logo_y)
         self.logo_fade.setValue(t.logo_fade_ms)

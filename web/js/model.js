@@ -1,4 +1,4 @@
-import { basename, pyTitle, stem } from "./util.js";
+import { basename, pyRound, pyTitle, stem } from "./util.js";
 import { BUILDER_VERSION } from "./version.js";
 
 export const PROJECT_FILE = "ThemeProject.json";
@@ -81,6 +81,7 @@ export function newTheme() {
     logo_stroke_width: 2,
     buttons_instant: false,
     logo_place: "default",
+    logo_anchor: "left",
     logo_x: 60,
     logo_y: 40,
     options_icon: "",
@@ -321,6 +322,24 @@ function build(base, data) {
   const out = base();
   for (const k of Object.keys(out)) if (k in data) out[k] = coerce(data[k], out[k]);
   return out;
+}
+
+export const LOGO_ANCHORS = ["left", "centre", "right"];
+
+export function logoAnchor(t) {
+  return LOGO_ANCHORS.includes(t.logo_anchor) ? t.logo_anchor : "left";
+}
+
+export function logoAnchorOffset(anchor, width) {
+  if (anchor === "centre") return width / 2;
+  if (anchor === "right") return width;
+  return 0;
+}
+
+export function setLogoAnchor(t, anchor, width) {
+  const left = t.logo_x - logoAnchorOffset(logoAnchor(t), width);
+  t.logo_anchor = anchor;
+  t.logo_x = pyRound(left + logoAnchorOffset(anchor, width));
 }
 
 export function loadProject(data) {

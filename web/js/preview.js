@@ -1,4 +1,4 @@
-import { EMIT_HIDE_LOGO, EMIT_MTF_103, EMIT_MTF_104, EMIT_TEXT_COLOUR, LAYOUTS } from "./model.js";
+import { EMIT_HIDE_LOGO, EMIT_MTF_103, EMIT_MTF_104, EMIT_TEXT_COLOUR, LAYOUTS, logoAnchor, logoAnchorOffset } from "./model.js";
 
 const FONT = '"Segoe UI", "Helvetica Neue", Arial, sans-serif';
 export const LABELS = ["CONTINUE", "SOLO", "MULTIPLAYER", "MODS", "OPTIONS"];
@@ -125,10 +125,10 @@ export function drawListHighlight(ctx, box, t, mode, store) {
     ctx.fillStyle = colour;
     ctx.fillRect(box.x, box.y, box.w, box.h);
     ctx.restore();
-    // MTF inverts the text only on a box that is light and solid enough
+    // MTF changes the text on a light, solid box, and on any box when the theme sets its hover text colour
     const light = ([1, 3, 5].reduce((sum, i) => sum + parseInt(colour.slice(i, i + 2), 16), 0) / 255) * alpha >= 1.5;
-    if (!light) return textColour(t);
-    return EMIT_TEXT_COLOUR && t.text_inverted_on ? t.text_inverted : "#000";
+    if (EMIT_TEXT_COLOUR && t.list_highlight === "white" && t.text_inverted_on) return t.text_inverted;
+    return light ? "#000" : textColour(t);
   }
   if (mode === "caption") {
     const art = store.bitmap(t.caption, 1024);
@@ -553,7 +553,7 @@ export class Preview {
     if (logo && size && size.w > 0 && size.h > 0 && !(EMIT_HIDE_LOGO && t.logo_hidden)) {
       const hh = (size.h * Math.max(1, t.logo_scale)) / 100;
       const ww = (hh * size.w) / size.h;
-      let [x, y] = t.logo_place === "custom" ? [t.logo_x, t.logo_y] : [50, 50];
+      let [x, y] = t.logo_place === "custom" ? [t.logo_x - logoAnchorOffset(logoAnchor(t), ww), t.logo_y] : [50, 50];
       if (this.layoutId === "left") [x, y] = [1920 - 50 - ww, 50];
       const lr = { x: r.x + x * s, y: r.y + y * s, w: ww * s, h: hh * s };
       if (EMIT_MTF_103 && t.logo_stroke) {

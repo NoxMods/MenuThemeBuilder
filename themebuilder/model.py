@@ -105,6 +105,7 @@ class Theme:
     logo_stroke_width: int = 2        # pixels at 1080p, 1 to 10
     buttons_instant: bool = False     # True = menu buttons appear without fade-in
     logo_place: str = "default"       # default | custom
+    logo_anchor: str = "left"         # left | centre | right: which part of the logo logo_x is (logo_y is always its top)
     logo_x: int = 60
     logo_y: int = 40
     options_icon: str = ""
@@ -200,6 +201,29 @@ class Theme:
     def font_license(self, value):
         if self.fonts:
             self.fonts[0].license = value
+
+
+LOGO_ANCHORS = ("left", "centre", "right")
+
+
+def logo_anchor(t):
+    return t.logo_anchor if t.logo_anchor in LOGO_ANCHORS else "left"
+
+
+def logo_anchor_offset(anchor, width):
+    """How far left of the logo_x point the logo's left edge sits, in 1920-design pixels."""
+    if anchor == "centre":
+        return width / 2.0
+    if anchor == "right":
+        return width
+    return 0.0
+
+
+def set_logo_anchor(t, anchor, width):
+    """Change the anchor without moving the logo on screen: logo_x is recalculated for the new point."""
+    left = t.logo_x - logo_anchor_offset(logo_anchor(t), width)
+    t.logo_anchor = anchor
+    t.logo_x = int(round(left + logo_anchor_offset(anchor, width)))
 
 
 def slug(text, default="Theme"):
