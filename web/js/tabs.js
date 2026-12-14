@@ -1,5 +1,5 @@
 import {
-  BUTTON_IDS, EMIT_HIDE_LOGO, EMIT_MTF_103, EMIT_MTF_104, EMIT_TEXT_COLOUR, LAYOUTS, TRANSITIONS, applyAutoIds, authorCutNote, creditScreenGroups, finalCreditGroups, modId, newClip, newLink, parseCredits,
+  BUTTON_IDS, EMIT_HIDE_LOGO, EMIT_MTF_103, EMIT_MTF_104, EMIT_TEXT_COLOUR, LAYOUTS, TRANSITIONS, applyAutoIds, authorCutNote, creditScreenGroups, finalCreditGroups, logoAnchor, modId, newClip, newLink, parseCredits, setLogoAnchor,
 } from "./model.js";
 import { fontFamilyName, loadFontFace } from "./fontgen.js";
 import { GOOGLE_FONT_NAMES, downloadGoogleFont } from "./googlefonts.js";
@@ -409,6 +409,14 @@ function layoutTab(c) {
   const logoAlt = imageField(t, "Alternative logo", "Adds a 'Logo' choice to the Theme settings.", T, "logo_alt");
   const scale = numberField(t, "Size", T, "logo_scale", 10, 400, 5, { suffix: "%", help: "100% = the picture's own size. Needs a logo picture. The preview shows it." });
   const place = selectField(t, "Position", T, "logo_place", [["default", "Vanilla position (top left)"], ["custom", "Choose the position"]], { after: () => states() });
+  const anchorSel = h("select", {}, [["left", "Left edge"], ["centre", "Centre"], ["right", "Right edge"]].map(([v, text]) => h("option", { value: v }, text)));
+  anchorSel.addEventListener("change", () => {
+    const size = c.store.size(T().logo);
+    setLogoAnchor(T(), anchorSel.value, size ? (size.w * T().logo_scale) / 100 : 0);
+    t.syncs.forEach((f) => f());
+    c.touch();
+  });
+  const anchor = row("Anchor", anchorSel, "X is the logo's left edge, centre or right edge. When you change Size, the logo grows away from that point.");
   const lx = numberField(t, "X", T, "logo_x", -2000, 4000, 5, { suffix: "px" });
   const ly = numberField(t, "Y", T, "logo_y", -2000, 4000, 5, { suffix: "px" });
 
@@ -418,10 +426,10 @@ function layoutTab(c) {
       c.notice("Choose a logo picture first.", "info");
       return;
     }
-    const ww = (size.w * T().logo_scale) / 100;
     const hh = (size.h * T().logo_scale) / 100;
     T().logo_place = "custom";
-    T().logo_x = pyRound((1920 - ww) / 2);
+    T().logo_anchor = "centre";
+    T().logo_x = 960;
     if (both) T().logo_y = pyRound((1080 - hh) / 2);
     t.syncs.forEach((f) => f());
     c.touch();
@@ -442,12 +450,14 @@ function layoutTab(c) {
   function states() {
     const has = !!T().logo;
     scale.input.disabled = !has;
+    anchorSel.disabled = T().logo_place !== "custom";
     lx.input.disabled = T().logo_place !== "custom";
     ly.input.disabled = T().logo_place !== "custom";
     for (const b of centreBtns.querySelectorAll("button")) b.disabled = !has;
     slide.input.disabled = !(T().logo_fade_ms > 0);
   }
   t.syncs.push(states);
+  t.syncs.push(() => setValue(anchorSel, logoAnchor(T())));
 
   const MODES = [["default", "MTF default"], ["white", "Inverted Hover"], ["caption", "Caption bar"]];
   const tiles = MODES.map(([mode, label]) => {
@@ -548,7 +558,7 @@ function layoutTab(c) {
   const el = h("div", { class: "tab-body" },
     group("Button layouts offered to the player", layoutBox, row("Layout shown first", defaultSel), ...(EMIT_MTF_103 ? [carouselBar.el, stackedOffset.el] : []),
       note("Two or more layouts give the player a 'Button Layout' choice. With none, the vanilla list is kept.")),
-    group("Logo", ...(EMIT_HIDE_LOGO ? [hideLogo.el] : []), ...(EMIT_MTF_103 ? [h("div", { class: "row-inline" }, strokeOn.el, strokeColor), strokeWidth.el] : []), logo.el, scale.el, place.el, lx.el, ly.el, centreBtns,
+    group("Logo", ...(EMIT_HIDE_LOGO ? [hideLogo.el] : []), ...(EMIT_MTF_103 ? [h("div", { class: "row-inline" }, strokeOn.el, strokeColor), strokeWidth.el] : []), logo.el, scale.el, place.el, anchor, lx.el, ly.el, centreBtns,
       note("Turn on 'Grid' in the preview to see the screen centre and your logo's centre."),
       details("Alternative logo (optional)", logoAlt.el)),
     group("Menu animations", fade.el, slide.el, instant.el,
@@ -563,7 +573,7 @@ function layoutTab(c) {
       h("div", { class: "row-inline" }, textOn.el, textColor),
       h("div", { class: "row-inline" }, invOn.el, invColor))] : []),
     ...(EMIT_MTF_103 ? [group("Hover box",
-      note("The box behind the button under the mouse: Inverted Hover in the Zomboid list, and always on the Strip and Carousel. On a dark or faint box the text keeps its colour."),
+      note("The box behind the button under the mouse: Inverted Hover in the Zomboid list, and always on the Strip and Carousel. On a dark or faint box the text keeps its colour, unless you set a hover text colour above."),
       h("div", { class: "row-inline" }, boxOn.el, boxColor), boxAlpha.el)] : []),
     details("More art (optional)", opt.el, strip.el, ah.el, av.el));
   return finish(t, el);

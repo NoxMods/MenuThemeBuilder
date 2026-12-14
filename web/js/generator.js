@@ -1,5 +1,5 @@
 import {
-  BUTTON_IDS, EMIT_HIDE_LOGO, EMIT_MTF_103, EMIT_MTF_104, EMIT_TEXT_COLOUR, LAYOUTS, PROJECT_FILE, finalCreditGroups, mapPaths, modId, sanitizeStem, stampGroup, AUTHOR_ID_RE, AUTHOR_PREFIX_RE, authorPart, autoPrefix, fileName,
+  BUTTON_IDS, EMIT_HIDE_LOGO, EMIT_MTF_103, EMIT_MTF_104, EMIT_TEXT_COLOUR, LAYOUTS, PROJECT_FILE, finalCreditGroups, logoAnchor, mapPaths, modId, sanitizeStem, stampGroup, AUTHOR_ID_RE, AUTHOR_PREFIX_RE, authorPart, autoPrefix, fileName,
 } from "./model.js";
 import { basename, pyJsonDumps, pyRound, stem, toInt } from "./util.js";
 import { FONT_TIERS } from "./fontgen.js";
@@ -336,7 +336,8 @@ export function genTheme(t, a, env) {
         "\tend");
     }
     if (t.logo_place === "custom") {
-      L.push(`\treturn ctx.layout.originX + ${toInt(t.logo_x)} * uiScale, ctx.layout.originY + ${toInt(t.logo_y)} * uiScale`);
+      const shift = { left: "", centre: " - w / 2", right: " - w" }[logoAnchor(t)];
+      L.push(`\treturn ctx.layout.originX + ${toInt(t.logo_x)} * uiScale${shift}, ctx.layout.originY + ${toInt(t.logo_y)} * uiScale`);
     } else {
       L.push("\treturn nil");
     }

@@ -10,7 +10,7 @@ from PySide6.QtGui import QColor, QFont, QImage, QImageReader, QPainter
 
 from . import APP_VERSION
 from .model import (EMIT_HIDE_LOGO, EMIT_MTF_103, EMIT_MTF_104, EMIT_TEXT_COLOUR, Theme, LAYOUTS, BUTTON_IDS, sanitize_stem, PROJECT_FILE, map_paths, AUTHOR_ID_RE, AUTHOR_PREFIX_RE, auto_prefix, author_part, file_name,
-                    parse_credits, final_credit_groups, stamp_group)
+                    parse_credits, final_credit_groups, stamp_group, logo_anchor)
 
 
 class BuildError(Exception):
@@ -435,7 +435,8 @@ def gen_theme(t, a):
                   "\t\treturn ctx.layout.originX + ctx.layout.refW - 50 * uiScale - w, ctx.layout.originY + 50 * uiScale",
                   "\tend"]
         if t.logo_place == "custom":
-            L.append(f"\treturn ctx.layout.originX + {int(t.logo_x)} * uiScale, ctx.layout.originY + {int(t.logo_y)} * uiScale")
+            shift = {"left": "", "centre": " - w / 2", "right": " - w"}[logo_anchor(t)]
+            L.append(f"\treturn ctx.layout.originX + {int(t.logo_x)} * uiScale{shift}, ctx.layout.originY + {int(t.logo_y)} * uiScale")
         else:
             L.append("\treturn nil")
         L += ["end", ""]
